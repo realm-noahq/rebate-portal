@@ -145,3 +145,25 @@ ul.messages.toast .msg { box-shadow: 0 8px 24px rgba(16, 24, 40, .18); }
 .form-grid .lines-box label.line-opt:hover { background: var(--bg); }
 .form-grid .lines-box label.line-opt .hint { margin-left: auto; white-space: nowrap; }
 .form-grid .lines-box label.line-opt.taken { opacity: .55; }
+
+/* All / Rate card / Ad hoc switch (Rates > Rate changes) */
+.seg { display: inline-flex; border: 1px solid var(--line, #d7dce5); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: #fff; padding: 5px 12px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line, #d7dce5); }
+.seg button.on { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+.seg .n { font-size: 11px; opacity: .75; margin-left: 2px; }
+/* a smaller collapsible section inside a panel */
+.sub-details { margin-top: 14px; border-top: 1px solid var(--line, #d7dce5); padding-top: 10px; }
+.sub-details > summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+/* the line opened from a data check's "Go to line" button */
+tr:target td { background: var(--warn-bg); }
+tr:target td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+tr:target { scroll-margin-top: 80px; }
+/* jump buttons on each data check row */
+td.jump { white-space: nowrap; }
+td.jump .btn + .btn { margin-left: 6px; }
+/* Overview headline boxes and next-quarter countdown */
+.kpi .m { color: var(--muted); font-size: 12px; margin-top: 2px; opacity: .85; }
+.kpi.good .n { color: var(--ok); }
+.countdown { display: inline-block; margin: 4px 0 0; padding: 4px 12px; border-radius: 99px;
+  background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 700; }

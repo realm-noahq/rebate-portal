@@ -49,15 +49,13 @@ class Platform(models.Model):
     name = models.CharField(max_length=60, unique=True, help_text="Short key, e.g. Hub, Netwealth, BT_Panorama.")
     display_name = models.CharField(max_length=120, blank=True)
     data_source = models.CharField(max_length=20, choices=DATA_SOURCE_CHOICES, default=PLATFORM_DATA)
-    calc_method = models.CharField("Calculation method", max_length=255, blank=True)
-    data_expected = models.CharField("When data usually arrives", max_length=255, blank=True)
-    contact_emails = models.TextField(blank=True)
+    contact_emails = models.TextField("Platform contact", blank=True,
+                                      help_text="Who to email at the platform about rebate data, e.g. admin@hub24.com.au.")
     notes = models.TextField(blank=True)
-    sort_order = models.PositiveIntegerField(default=100)
     history = HistoricalRecords()
 
     class Meta:
-        ordering = ["sort_order", "name"]
+        ordering = [Lower("name")]
 
     def __str__(self):
         return self.display_name or self.name
@@ -65,8 +63,6 @@ class Platform(models.Model):
 
 class RebateGroup(models.Model):
     name = models.CharField(max_length=150, unique=True)
-    contact_emails = models.TextField(blank=True)
-    payment_details = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     history = HistoricalRecords()
 
@@ -76,6 +72,32 @@ class RebateGroup(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class DirectClient(models.Model):
+    """A client paid directly (registry holding, not through a platform), with their current details.
+
+    The rebate group comes first: a group can have more than one direct client (e.g. Evidentia has Apex,
+    Generation Life and Tanglewood). Master lines that are paid directly point here, so bank details and
+    contacts are kept once, not on every line."""
+
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="direct_clients",
+                              verbose_name="Rebate group")
+    investor_name = models.CharField(max_length=200, blank=True, help_text="The account name on the registry.")
+    investor_number = models.CharField(max_length=60, blank=True,
+                                       help_text="Registry holder number, e.g. U0013707570.")
+    bank_details = models.TextField("Bank details for payment", blank=True,
+                                    help_text="BSB, account number, account name and any payment reference.")
+    contact_emails = models.TextField(blank=True, help_text="Who receives the rebate statement.")
+    notes = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = [Lower("group__name"), "investor_name", "investor_number"]
+
+    def __str__(self):
+        who = self.investor_name or self.investor_number
+        return f"{self.group} · {who}" if who else str(self.group)
 
 
 class RebateLine(models.Model):
@@ -93,8 +115,9 @@ class RebateLine(models.Model):
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True, help_text="Set this to remove the line. Never delete a line.")
     note = models.TextField(blank=True)
-    payment_details = models.TextField("Payment details (direct)", blank=True)
-    contact_emails = models.TextField("Contact emails (direct)", blank=True)
+    direct_client = models.ForeignKey(DirectClient, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name="lines",
+                                      help_text="Only for lines paid directly: who is paid, and how.")
     history = HistoricalRecords()
 
     class Meta:
@@ -117,6 +140,9 @@ class RebateLine(models.Model):
             except ValueError:
                 pass
         return f"R{(max(nums) if nums else 0) + 1:04d}"
+
+
+DIRECT_CLIENTS_PLATFORM = "Direct_clients"
 
 
 class RateCardEntry(models.Model):

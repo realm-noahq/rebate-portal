@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Rates</h1>
-    <p class="sub">Lines by platform and fund, rate changes and overrides, {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
+    <p class="sub">Lines by platform and fund, rate changes (rate card and ad hoc), {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
   </div>
   <form class="filters">
     {% include "master/_period.html" %}
@@ -26,7 +26,7 @@
     {% for r in platform_rows %}
       <tr>
         <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&{{ period_qs }}"><b>{{ r.platform }}</b></a>
-          <div class="cell-sub">{{ r.platform.get_data_source_display }}{% if r.platform.calc_method %} · {{ r.platform.calc_method }}{% endif %}</div></td>
+          <div class="cell-sub">{{ r.platform.get_data_source_display }}</div></td>
         {% for n in r.fund_counts %}{% with f=funds|index:forloop.counter0 %}
           <td class="num">{% if n %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ f.id }}&{{ period_qs }}">{{ n }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
         {% endwith %}{% endfor %}
@@ -49,68 +49,85 @@
 
 <div class="panel" id="changes">
   <div class="panel-head">
-    <h2>Rate card changes</h2>
+    <h2>Rate changes</h2>
+    <div class="seg" role="group" aria-label="Show">
+      <button type="button" class="on" data-show="all">All <span class="n">{{ change_rows|length }}</span></button>
+      <button type="button" data-show="card">Rate card <span class="n">{{ n_card }}</span></button>
+      <button type="button" data-show="adhoc">Ad hoc <span class="n">{{ n_adhoc }}</span></button>
+    </div>
     <div class="head-actions">
       <button type="button" class="btn ghost" data-open-adhoc title="A different rate for chosen lines for one quarter only">+ Ad hoc change</button>
-      <button type="button" class="btn" data-open-change="new">+ Add rate change</button>
+      <button type="button" class="btn" data-open-change="new" title="A permanent change to the rate card">+ Rate card change</button>
     </div>
   </div>
-  <p class="sub">Permanent rate changes. Changes in progress are at the top – click one to update its status. When a change is <b>Closed and loaded</b>
-    it is added to the rate card and used in all calculations from its effective date. Opening rates aren't listed.</p>
-  <div class="scroll" style="max-height:480px">
-  <table>
-    <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">Old bps</th><th class="num">New bps</th>
-      <th>Status</th><th>Agreement</th><th>Reference / notes</th></tr></thead>
+  <p class="sub"><b>Rate card</b> changes are permanent. Ones in progress are at the top – click one to update its status; when it is
+    <b>Closed and loaded</b> it is added to the rate card and used from its effective date. Opening rates aren't listed.
+    <b>Ad hoc</b> changes give chosen lines a different rate for one quarter only – the rate card and the lines aren't changed.</p>
+  <div class="scroll" style="max-height:520px">
+  <table id="change-table">
+    <thead><tr><th>Type</th><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">Old bps</th><th class="num">New bps</th>
+      <th>Status</th><th>Agreement / lines</th><th>Reference / reason</th><th></th></tr></thead>
     <tbody>{% for r in change_rows %}
-      <tr class="{% if r.kind == 'pending' %}row-pending clickable" data-open-change="{{ r.change.pk }}" title="Click to update{% endif %}">
+      <tr data-type="{{ r.type }}" class="{% if r.kind == 'pending' %}row-pending clickable" data-open-change="{{ r.change.pk }}" title="Click to update{% endif %}">
+        <td>{% if r.type == 'adhoc' %}<span class="pill muted">Ad hoc</span>{% else %}<span class="pill info">Rate card</span>{% endif %}</td>
         <td>{{ r.date|date:"d/m/Y" }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td>{{ r.group }}</td>
         <td>{{ r.platform|default:"All" }}</td>
         <td class="num muted">{{ r.old|bps|default:"–" }}</td><td class="num"><b>{{ r.new|bps }}</b></td>
-        <td><span class="pill {% if r.status_code == 'loaded' %}ok{% elif r.status_code == 'executed' %}info{% else %}warn{% endif %}">{{ r.status }}</span></td>
-        <td>{% if r.file %}<a href="{{ r.file.url }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#128206; {{ r.change.agreement_name|truncatechars:40 }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        {% if r.type == 'adhoc' %}{% with a=r.adhoc %}
+        <td><span class="pill {% if r.status_code == 'current' %}info{% elif r.status_code == 'upcoming' %}warn{% else %}muted{% endif %}">{{ r.status }}</span></td>
+        <td><a href="{% url 'master:lines' %}?fund={{ a.fund_id }}&group={{ a.group_id }}{% if a.platform_id %}&platform={{ a.platform_id }}{% endif %}&check=override&year={{ a.year }}&q={{ a.quarter }}">{{ a.n_lines }} line{{ a.n_lines|pluralize }}</a></td>
         <td class="muted">{{ r.reference|truncatechars:70 }}</td>
-      </tr>
-    {% empty %}<tr><td colspan="9" class="muted">None yet.</td></tr>{% endfor %}</tbody>
-  </table>
-  </div>
-</div>
-
-<div class="panel" id="overrides">
-  <div class="panel-head">
-    <h2>Ad hoc changes</h2>
-    <button type="button" class="btn ghost" data-open-adhoc>+ Ad hoc change</button>
-  </div>
-  <p class="sub">A different rate for chosen lines for <b>one quarter only</b>. The rate card and the lines aren't changed, and the usual rate applies again after the quarter.</p>
-  <table>
-    <thead><tr><th>Quarter</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th><th class="num">Lines</th><th>Reason</th><th></th></tr></thead>
-    <tbody>{% for a in adhoc_changes %}
-      <tr>
-        <td><b>{{ a.period }}</b></td><td>{{ a.fund.short_name|default:a.fund.code }}</td><td>{{ a.group }}</td>
-        <td>{{ a.platform|default:"All" }}</td><td class="num"><b>{{ a.rate|bps }}</b></td>
-        <td class="num"><a href="{% url 'master:lines' %}?fund={{ a.fund_id }}&group={{ a.group_id }}{% if a.platform_id %}&platform={{ a.platform_id }}{% endif %}&check=override&year={{ a.year }}&q={{ a.quarter }}">{{ a.n_lines }}</a></td>
-        <td class="muted">{{ a.reason|truncatechars:80 }}</td>
         <td class="num"><form method="post" action="{{ request.get_full_path }}" onsubmit="return confirm('Remove this ad hoc change? The lines go back to their usual rate for {{ a.period }}.')">{% csrf_token %}
           <input type="hidden" name="form_kind" value="adhoc"><input type="hidden" name="adhoc_id" value="{{ a.pk }}">
           <button class="btn danger-ghost small" name="action" value="delete_adhoc">Remove</button></form></td>
+        {% endwith %}{% else %}
+        <td><span class="pill {% if r.status_code == 'loaded' %}ok{% elif r.status_code == 'executed' %}info{% else %}warn{% endif %}">{{ r.status }}</span></td>
+        <td>{% if r.file %}<a href="{{ r.file.url }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#128206; {{ r.change.agreement_name|truncatechars:40 }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td class="muted">{{ r.reference|truncatechars:70 }}</td><td></td>
+        {% endif %}
       </tr>
-    {% empty %}<tr><td colspan="8" class="muted">None.</td></tr>{% endfor %}</tbody>
+    {% endfor %}
+      <tr class="empty-row" {% if change_rows %}hidden{% endif %}><td colspan="11" class="muted">None yet.</td></tr></tbody>
   </table>
+  </div>
   {% if overrides %}
-  <h3 class="sub-title">Other overrides</h3>
-  <p class="sub">Ongoing exceptions brought across from the v6 master. They run until removed.</p>
-  <table>
-    <thead><tr><th>Line</th><th>From</th><th>To</th><th class="num">bps</th><th>Reference</th><th></th></tr></thead>
-    <tbody>{% for o in overrides %}
-      <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ o.line }}</a></td>
-        <td>{{ o.effective_from|date:"d/m/Y" }}</td><td>{{ o.end_date|date:"d/m/Y"|default:"ongoing" }}</td>
-        <td class="num">{% if o.rate is None %}ends{% else %}{{ o.rate|bps }}{% endif %}</td><td class="muted">{{ o.reference }}</td>
-        <td class="num"><form method="post" action="{{ request.get_full_path }}" onsubmit="return confirm('Remove this override? The line goes back to its rate card rate.')">{% csrf_token %}
-          <input type="hidden" name="form_kind" value="adhoc"><input type="hidden" name="override_id" value="{{ o.pk }}">
-          <button class="btn danger-ghost small" name="action" value="delete_override">Remove</button></form></td></tr>
-    {% endfor %}</tbody>
-  </table>
+  <details class="sub-details" id="overrides">
+    <summary>Other overrides <span class="pill muted">{{ overrides|length }}</span></summary>
+    <p class="sub">Ongoing exceptions brought across from the v6 master. They run until removed.</p>
+    <table>
+      <thead><tr><th>Line</th><th>From</th><th>To</th><th class="num">bps</th><th>Reference</th><th></th></tr></thead>
+      <tbody>{% for o in overrides %}
+        <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ o.line }}</a></td>
+          <td>{{ o.effective_from|date:"d/m/Y" }}</td><td>{{ o.end_date|date:"d/m/Y"|default:"ongoing" }}</td>
+          <td class="num">{% if o.rate is None %}ends{% else %}{{ o.rate|bps }}{% endif %}</td><td class="muted">{{ o.reference }}</td>
+          <td class="num"><form method="post" action="{{ request.get_full_path }}" onsubmit="return confirm('Remove this override? The line goes back to its rate card rate.')">{% csrf_token %}
+            <input type="hidden" name="form_kind" value="adhoc"><input type="hidden" name="override_id" value="{{ o.pk }}">
+            <button class="btn danger-ghost small" name="action" value="delete_override">Remove</button></form></td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </details>
   {% endif %}
 </div>
+<script>
+(function () {
+  // All / Rate card / Ad hoc switch on the Rate changes list
+  const table = document.getElementById('change-table');
+  const btns = document.querySelectorAll('#changes .seg button');
+  btns.forEach(b => b.addEventListener('click', () => {
+    btns.forEach(x => x.classList.toggle('on', x === b));
+    let shown = 0;
+    table.querySelectorAll('tbody tr[data-type]').forEach(tr => {
+      tr.hidden = b.dataset.show !== 'all' && tr.dataset.type !== b.dataset.show;
+      shown += !tr.hidden;
+    });
+    table.querySelector('.empty-row').hidden = shown > 0;
+  }));
+  // ?show=card / ?show=adhoc (from the Overview boxes) opens the list on that type
+  const want = new URLSearchParams(location.search).get('show');
+  const pick = [...btns].find(b => b.dataset.show === want);
+  if (pick) pick.click();
+})();
+</script>
 
 <details class="panel" id="groups">
   <summary><span class="check-title">Current rates by rebate group</span> <span class="pill muted">{{ group_rows|length }} groups</span></summary>
@@ -143,7 +160,7 @@
     {% csrf_token %}
     <input type="hidden" name="change_id" id="rc-change-id" value="{{ editing.pk|default:'' }}">
     <div class="modal-head">
-      <h2 id="rc-title">{% if editing %}Update rate change{% else %}Add rate change{% endif %}</h2>
+      <h2 id="rc-title">{% if editing %}Update rate card change{% else %}Add rate card change{% endif %}</h2>
       <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
     </div>
     {% if form.non_field_errors %}<div class="form-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
@@ -224,7 +241,7 @@
       ['fund', 'group', 'platform', 'effective_from', 'new_rate_bps', 'notes'].forEach(n => f(n).value = '');
       f('status').value = 'proposed';
       document.getElementById('rc-change-id').value = '';
-      document.getElementById('rc-title').textContent = 'Add rate change';
+      document.getElementById('rc-title').textContent = 'Add rate card change';
       document.getElementById('rc-delete').hidden = true;
       fileNote.textContent = '';
       form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
@@ -235,7 +252,7 @@
       f('platform').value = c.platform; f('effective_from').value = c.effective_from;
       f('new_rate_bps').value = c.new_rate_bps; f('status').value = c.status; f('notes').value = c.notes;
       document.getElementById('rc-change-id').value = id;
-      document.getElementById('rc-title').textContent = 'Update rate change';
+      document.getElementById('rc-title').textContent = 'Update rate card change';
       document.getElementById('rc-delete').hidden = false;
       fileNote.textContent = c.file ? 'Attached: ' + c.file + ' – choose a file to replace it' : '';
     }

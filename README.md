@@ -1,4 +1,4 @@
-# Rebate Hub
+# Rebate Portal
 
 The rebate master list as a small web app (Django + SQLite). It replaces
 `Rebate Master List Consolidated v6.xlsx` as the place where rebate lines, rates,
@@ -22,9 +22,9 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 
 ## Edit screens
 
-* Lists have **Add**, **Edit** and **Delete** buttons. Tick one row and click Edit, or tick rows and click Delete
-  (you'll be asked to confirm). You can also click a row's ID to open it.
-* Every edit screen has a **← Back** button. If you opened it from Master lines, Rates or Overview, Back and
+* Lists have an **Add** button. Click a row's name to open it, or right-click a row for **Edit**, **View history**
+  and **Delete** (you'll be asked to confirm). Tick several rows and right-click one of them to delete them together.
+* Every edit screen has a **← Back** button. If you opened it from Master data, Rates or Overview, Back and
   Save take you back to that page. Otherwise they take you to the list.
 * For rebate lines, prefer setting an **End Date** over deleting, so the history and overrides are kept.
 
@@ -33,7 +33,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 | Page | What it does |
 |---|---|
 | Overview | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
-| Master lines | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. |
+| Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. |
 | Rates | Rate card as a grid of group × fund (bps), with platform exceptions, recent changes and overrides. |
 | Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
 | Quarter set-up | One row per platform × fund × group live in the quarter, with the quarter-end rate and a note when the rate changes mid-quarter. **Download Excel** gives the tracker's Dashboard columns. |

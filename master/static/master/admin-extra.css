@@ -1,4 +1,4 @@
-/* Makes the Edit data screens (Django admin) look like the rest of Rebate Hub (see app.css). */
+/* Makes the Edit data screens (Django admin) look like the rest of Rebate Portal (see app.css). */
 
 :root {
   --rh-bg: #f6f7f9; --rh-panel: #ffffff; --rh-text: #1d2433; --rh-muted: #5d6779; --rh-line: #e2e5eb;
@@ -119,7 +119,7 @@ label, .aligned label { color: var(--rh-text); }
 /* messages */
 ul.messagelist li { border-radius: 8px; font-size: 14px; }
 
-/* ---- Add / Edit / Delete buttons on lists ---- */
+/* ---- Add button on lists (Edit / History / Delete are on the right-click menu) ---- */
 /* Django hides the button bar on an empty list, so only hide "Add X +" when the bar is there. */
 .change-list #content-main:has(.rh-actions) .object-tools { display: none; }
 /* "#changelist .actions" keeps these ahead of Django's changelists.css, which loads after this file. */
@@ -134,8 +134,7 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 }
 #changelist .actions.rh-actions .rh-add, #changelist .actions.rh-actions .rh-add:visited { background: var(--rh-navy); color: #fff; }
 #changelist .actions.rh-actions .rh-add:hover { background: var(--rh-navy-hover); color: #fff; }
-#changelist .actions.rh-actions .rh-danger { background: #fff; color: #b42318; border-color: #b42318; }
-#changelist .actions.rh-actions .rh-danger:hover { background: #fdecea; }
+#changelist .actions.rh-actions [hidden] { display: none !important; }  /* the Delete button the menu clicks */
 #changelist .actions.rh-actions .action-counter { margin-left: 8px; color: var(--rh-muted); }
 
 /* ---- Edit data home: data list + recent changes side by side ---- */

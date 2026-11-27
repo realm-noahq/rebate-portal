@@ -9,7 +9,7 @@
   if (!table) return;
 
   const addLink = document.querySelector('.rh-actions .rh-add');
-  const deleteBtn = document.querySelector('.rh-actions .rh-danger');
+  const deleteBtn = document.querySelector('.rh-actions .rh-delete');   // hidden; only the menu uses it
   const menu = document.createElement('div');
   menu.className = 'rh-menu';
   menu.setAttribute('role', 'menu');

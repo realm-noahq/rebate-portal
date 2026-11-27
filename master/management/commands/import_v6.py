@@ -1,4 +1,4 @@
-"""Import the v6 master workbook (and code tables from a quarterly tracker) into Rebate Hub.
+"""Import the v6 master workbook (and code tables from a quarterly tracker) into Rebate Portal.
 
     python manage.py import_v6 "data/source/Rebate Master List Consolidated v6.xlsx" \
         --tracker "data/source/Rebate Tracker Template Q3 2026.xlsx"
@@ -14,26 +14,26 @@ import openpyxl
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from master.models import (CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateOverride,
-                           RebateGroup, RebateLine)
+from master.models import (DIRECT_CLIENTS_PLATFORM, AdhocChange, CodeMapping, DirectClient, Fund, Platform,
+                           RateCardEntry, RateChange, RateOverride, RebateGroup, RebateLine)
 from master.rates import RateBook
 
 REASON = "Imported from v6 master workbook"
 
-# What we know about each platform from the Q3 2026 tracker (tab colours + validation formulas).
+# What we know about each platform from the Q3 2026 tracker: display name and data source.
 PLATFORM_META = {
-    "Hub": ("HUB24", Platform.PLATFORM_DATA, "Daily FUM × rate ÷ 365", ""),
-    "Netwealth": ("Netwealth", Platform.PLATFORM_DATA, "Daily balance (MA or total, by line type) × rate ÷ 365", ""),
-    "Praemium": ("Praemium / Powerwrap", Platform.PLATFORM_DATA, "Average FUM × rate ÷ 365 × days held", ""),
-    "Insignia": ("Insignia", Platform.PLATFORM_DATA, "Daily unit value × rate ÷ 365", ""),
-    "Mason_Stevens": ("Mason Stevens", Platform.STATEMENT_ONLY, "Amount from Mason Stevens statement (manual)", ""),
-    "AMP": ("AMP (NMMT)", Platform.PLATFORM_DATA, "Daily units × unit price × rate ÷ 365", "Late in the following quarter (Q3 2026 data due late Nov)"),
-    "Macquarie": ("Macquarie Wrap", Platform.PLATFORM_DATA, "Average daily balance × rate ÷ 4", ""),
-    "CFS": ("CFS (FNZ)", Platform.PLATFORM_DATA, "Daily value × rate ÷ 365", ""),
-    "BT_Panorama": ("BT Panorama", Platform.PLATFORM_DATA, "Average of monthly balances × rate ÷ 365 × days in quarter × 1.1 (incl. GST)", ""),
-    "Direct_clients": ("Direct clients", Platform.REGISTRY, "Units withheld × month-end unit price × rate ÷ 365 × days in month", ""),
-    "Pitcher_Partners": ("Pitcher Partners", Platform.REGISTRY, "Units withheld × month-end unit price × rate ÷ 365 × days in month", ""),
-    "AMM": ("AMM", Platform.STATEMENT_ONLY, "Amount from AMM invoice (manual)", ""),
+    "Hub": ("HUB24", Platform.PLATFORM_DATA),
+    "Netwealth": ("Netwealth", Platform.PLATFORM_DATA),
+    "Praemium": ("Praemium / Powerwrap", Platform.PLATFORM_DATA),
+    "Insignia": ("Insignia", Platform.PLATFORM_DATA),
+    "Mason_Stevens": ("Mason Stevens", Platform.STATEMENT_ONLY),
+    "AMP": ("AMP (NMMT)", Platform.PLATFORM_DATA),
+    "Macquarie": ("Macquarie Wrap", Platform.PLATFORM_DATA),
+    "CFS": ("CFS (FNZ)", Platform.PLATFORM_DATA),
+    "BT_Panorama": ("BT Panorama", Platform.PLATFORM_DATA),
+    "Direct_clients": ("Direct clients", Platform.REGISTRY),
+    "Pitcher_Partners": ("Pitcher Partners", Platform.REGISTRY),
+    "AMM": ("AMM", Platform.STATEMENT_ONLY),
 }
 
 
@@ -94,8 +94,8 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             if replace:
-                for m in (RateChange, CodeMapping, RateOverride, RateCardEntry, RebateLine,
-                          RebateGroup, Platform, Fund):
+                for m in (RateChange, CodeMapping, AdhocChange, RateOverride, RateCardEntry, RebateLine,
+                          DirectClient, RebateGroup, Platform, Fund):
                     m.objects.all().delete()
             self.groups = {}
             self.load_lists(wb, twb)
@@ -158,10 +158,10 @@ class Command(BaseCommand):
         # The Lists tab has two "Platforms" columns: F (dropdown list) and J (next to Contacts, col K).
         contacts = {txt(r[9]): txt(r[10]) for r in rows[1:] if txt(r[9])}
         order = [txt(r[5]) for r in rows[1:] if txt(r[5])]
-        for i, name in enumerate(order):
-            disp, src, calc, expected = PLATFORM_META.get(name, (name, Platform.PLATFORM_DATA, "", ""))
-            p = Platform(name=name, display_name=disp, data_source=src, calc_method=calc, data_expected=expected,
-                         contact_emails=contacts.get(name, ""), sort_order=(i + 1) * 10)
+        for name in order:
+            disp, src = PLATFORM_META.get(name, (name, Platform.PLATFORM_DATA))
+            p = Platform(name=name, display_name=disp, data_source=src,
+                         contact_emails=contacts.get(name, ""))
             p._change_reason = REASON
             p.save()
         for r in rows[1:]:
@@ -190,13 +190,36 @@ class Command(BaseCommand):
                 managed_account_series=txt(r[h["Managed Account Series"]]),
                 managed_portfolio=txt(r[h["Managed Portfolio"]]), portfolio_code=txt(r[h["Portfolio Code"]]),
                 registered_scheme=txt(r[h["Registered Scheme"]]), start_date=as_date(r[h["Start Date"]]),
-                end_date=as_date(r[h["End Date"]]), note=txt(r[h["Note"]]),
-                payment_details=txt(r[h["Payment Details (Direct)"]]),
-                contact_emails=txt(r[h["Contact Emails (Direct)"]]))
+                end_date=as_date(r[h["End Date"]]), note=txt(r[h["Note"]]))
+            line.direct_client = self.direct_client(line, txt(r[h["Payment Details (Direct)"]]),
+                                                    txt(r[h["Contact Emails (Direct)"]]))
             line._change_reason = REASON
             line.save()
             n += 1
         self.lines = {l.row_id: l for l in RebateLine.objects.all()}
+
+    def direct_client(self, line, bank, contacts):
+        """Lines paid directly (Direct clients platform, or any line with bank details / contacts) share one
+        Direct client per rebate group + investor."""
+        direct = line.platform.name == DIRECT_CLIENTS_PLATFORM
+        if not line.group or not (direct or bank or contacts):
+            return None
+        name = line.dealer_group if direct else ""
+        number = line.managed_portfolio if direct else ""
+        key = (line.group.pk, name.lower(), number, contacts)
+        cache = self.__dict__.setdefault("_direct_clients", {})
+        client = cache.get(key)
+        if client is None:
+            client = DirectClient(group=line.group, investor_name=name, investor_number=number,
+                                  bank_details=bank, contact_emails=contacts)
+            client._change_reason = REASON
+            client.save()
+            cache[key] = client
+        elif bank and not client.bank_details:
+            client.bank_details = bank
+            client._change_reason = REASON
+            client.save()
+        return client
 
     def load_rate_card(self, wb):
         rows = wb["Rate_Card"].iter_rows(values_only=True)

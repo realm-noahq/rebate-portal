@@ -105,7 +105,9 @@ class PageTests(TestCase):
         # the platform summary and rate change register live on Rates
         rates = self.client.get(reverse("master:rates"), {"as_at": "2026-09-30"})
         self.assertContains(rates, "By platform")
-        self.assertContains(rates, "+ Add rate change")
+        self.assertContains(rates, "+ Rate card change")
+        self.assertContains(rates, "<h2>Rate changes</h2>")
+        self.assertNotContains(rates, "<h2>Ad hoc changes</h2>")
         self.assertContains(rates, 'id="groups"')
         self.assertEqual([r["active"] for r in rates.context["platform_rows"] if r["platform"] == self.hub], [1])
         resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
@@ -127,7 +129,9 @@ class PageTests(TestCase):
             self.assertEqual(resp.status_code, 200, model)
             self.assertContains(resp, ">Add</a>")
             self.assertNotContains(resp, ">Edit</button>")
-            self.assertContains(resp, ">Delete</button>")
+            # no visible Delete button: the right-click menu clicks this hidden one
+            self.assertContains(resp, 'class="button rh-btn rh-delete"')
+            self.assertContains(resp, 'hidden tabindex="-1" aria-hidden="true">Delete</button>')
             self.assertContains(resp, "master/row-menu.js")
             self.assertNotContains(resp, "Delete selected")
         self.assertEqual(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/").status_code, 200)
@@ -166,16 +170,16 @@ class PageTests(TestCase):
 
     def test_save_returns_to_next_page(self):
         resp = self.client.post(f"/admin/master/rebategroup/{self.evi.pk}/change/?next=/rates/",
-                                {"name": "Evidentia", "contact_emails": "", "payment_details": "", "notes": "x"})
+                                {"name": "Evidentia", "notes": "x"})
         self.assertRedirects(resp, "/rates/", fetch_redirect_response=False)
         resp = self.client.post(f"/admin/master/rebategroup/{self.evi.pk}/change/?next=/rates/",
-                                {"name": "Evidentia", "contact_emails": "", "payment_details": "", "notes": "y",
+                                {"name": "Evidentia", "notes": "y",
                                  "_continue": "1"})
         self.assertNotEqual(resp.url, "/rates/")
 
     def test_history_records_demo_user(self):
         self.client.post(f"/admin/master/rebategroup/{self.evi.pk}/change/",
-                         {"name": "Evidentia", "contact_emails": "a@b.com", "payment_details": "", "notes": ""})
+                         {"name": "Evidentia", "notes": "changed"})
         self.assertEqual(self.evi.history.latest().history_user.username, "demo")
 
 
@@ -185,6 +189,36 @@ class PageTests(TestCase):
         self.assertContains(resp, "2026 Q3")
         self.assertNotContains(resp, "Next Row ID")
         self.assertNotContains(resp, 'type="date"')
+
+    def test_overview_headline_boxes_for_the_quarter(self):
+        from .views import _next_quarter_countdown
+        RebateLine.objects.create(row_id="R0003", fund=self.stif, platform=self.hub, group=self.evi,
+                                  start_date=date(2026, 8, 15))
+        RateCardEntry.objects.create(fund=self.stif, group=self.evi, platform=self.nw, effective_from=date(2026, 9, 1),
+                                     rate=D("0.0001"))   # a decrease
+        ac = AdhocChange.objects.create(fund=self.stif, group=self.evi, year=2026, quarter=3, rate=D("0.0005"))
+        RateOverride.objects.create(line=self.line, effective_from=date(2026, 7, 1), end_date=date(2026, 9, 30),
+                                    rate=D("0.0005"), adhoc=ac)
+        resp = self.client.get(reverse("master:overview"), {"year": 2026, "q": 3})
+        c = resp.context
+        self.assertEqual((c["new_lines"], c["increases"], c["decreases"], c["adhoc_count"], c["adhoc_lines"]),
+                         (1, 1, 1, 1, 1))
+        for label in ("New rebates", "Rate increases", "1 decrease", "Ad hoc changes", "Open rate changes",
+                      "Data check items"):
+            self.assertContains(resp, label)
+        self.assertNotContains(resp, "Active lines</div>")
+        self.assertNotContains(resp, "(first day of the quarter)")
+        # the next quarter is a different picture
+        c = self.client.get(reverse("master:overview"), {"year": 2026, "q": 4}).context
+        self.assertEqual((c["new_lines"], c["increases"], c["decreases"], c["adhoc_count"]), (0, 0, 0, 0))
+        # "New rebates" opens Master data on the lines starting in the quarter (any status)
+        lines = self.client.get(reverse("master:lines"), {"check": "new", "status": "", "year": 2026, "q": 3})
+        self.assertEqual([r.line.row_id for r in lines.context["results"]], ["R0003"])
+        # countdown to the next quarter, from today
+        self.assertEqual(_next_quarter_countdown(date(2026, 11, 27)),
+                         {"days": 35, "start": date(2027, 1, 1), "label": "2027 Q1"})
+        self.assertEqual(_next_quarter_countdown(date(2026, 3, 31))["days"], 1)
+        self.assertContains(resp, 'class="countdown"')
 
     def test_every_page_uses_year_and_quarter(self):
         for name in ("overview", "lines", "rates", "quarter"):
@@ -201,6 +235,15 @@ class PageTests(TestCase):
     def test_lines_clear_filters(self):
         self.assertNotContains(self.client.get(reverse("master:lines")), "Clear filters")
         self.assertContains(self.client.get(reverse("master:lines"), {"platform": self.hub.pk}), "Clear filters")
+
+    def test_search_keeps_the_chosen_quarter(self):
+        # the search box used to share the Quarter dropdown's "q" parameter, which reset the quarter
+        resp = self.client.get(reverse("master:lines"), {"year": 2026, "q": 3, "search": "R0001", "status": ""})
+        self.assertEqual((resp.context["year"], resp.context["q"]), (2026, 3))
+        self.assertEqual([r.line.row_id for r in resp.context["results"]], ["R0001"])
+        self.assertContains(resp, 'id="line-R0001"')
+        self.assertContains(resp, "Master data</h1>")
+        self.assertContains(resp, "Rebate Portal")
 
 
 TMP_MEDIA = tempfile.mkdtemp()
@@ -301,6 +344,14 @@ class AdhocChangeTests(TestCase):
         self.assertEqual(book.evaluate(self.line, date(2027, 1, 1)).applied_rate, D("0.0004"))    # after
         self.assertEqual(book.evaluate(self.line2, date(2026, 11, 1)).applied_rate, D("0.0004"))  # line not ticked
         self.assertEqual(RateCardEntry.objects.count(), cards)
+        # it is listed with the rate card changes in the one "Rate changes" list
+        self.assertTrue(resp["Location"].endswith("#changes"))
+        page = self.client.get(reverse("master:rates"), {"year": 2026, "q": 4})
+        row = [r for r in page.context["change_rows"] if r["type"] == "adhoc"]
+        self.assertEqual([(r["status"], r["status_code"], r["new"], r["old"]) for r in row],
+                         [("2026 Q4 only", "current", D("0.0006"), D("0.0004"))])
+        self.assertEqual(page.context["n_adhoc"], 1)
+        self.assertContains(page, "1 line</a>")
         # removing it puts the quarter back to normal
         self.client.post(reverse("master:rates"), {"form_kind": "adhoc", "action": "delete_adhoc", "adhoc_id": ac.pk})
         self.assertFalse(RateOverride.objects.exists())
@@ -360,6 +411,31 @@ class AddMappingFromChecksTests(TestCase):
         self.assertEqual([r[-1] for r in s["rows"]], ["CHR001 → Evidentia", "ALLINV → Koda", "ALLINV → Koda"])
         self.assertContains(self.client.get(reverse("master:overview")), ">Add all</button>")
 
+    def test_go_to_line_buttons(self):
+        s = self.section()
+        self.assertEqual([[label for label, _ in row] for row in s["links"]], [["Go to line"]] * 3)
+        resp = self.client.get(reverse("master:overview"), {"year": 2026, "q": 3})
+        self.assertContains(resp, "/lines/?search=R0010&amp;status=&amp;year=2026&amp;q=3#line-R0010")
+        # every section with rows has a button on every row
+        for sec in resp.context["sections"]:
+            if sec["rows"]:
+                self.assertEqual(len(sec["links"]), len(sec["rows"]), sec["title"])
+                self.assertTrue(all(sec["links"]), sec["title"])
+
+    def test_rate_card_entry_with_no_lines_buttons(self):
+        orphan = RebateGroup.objects.create(name="Lonsec")
+        e = RateCardEntry.objects.create(fund=self.stif, group=orphan, effective_from=date(2020, 1, 1), rate=D("0.0003"))
+        resp = self.client.get(reverse("master:overview"))
+        sec = next(x for x in resp.context["sections"] if x["title"] == "Rate card entries with no lines")
+        (add_line, open_rate), = [row for row, r in zip(sec["links"], sec["rows"]) if r[1] == orphan]
+        self.assertEqual(add_line[0], "Add line")
+        self.assertIn(f"/admin/master/rebateline/add/?fund={self.stif.pk}&group={orphan.pk}&next=", add_line[1])
+        self.assertEqual(open_rate[0], "Open rate")
+        self.assertIn(f"/admin/master/ratecardentry/{e.pk}/change/?next=", open_rate[1])
+        # the Add line form opens with the fund and group already filled in
+        form = self.client.get(add_line[1]).context["adminform"].form
+        self.assertEqual((str(form.initial["fund"]), str(form.initial["group"])), (str(self.stif.pk), str(orphan.pk)))
+
     def test_add_one_and_add_all(self):
         from .models import CodeMapping
         resp = self.client.post(reverse("master:overview"), {"action": "add_mapping", "line_id": [self.hub_line.pk]})
@@ -380,3 +456,77 @@ class AddMappingFromChecksTests(TestCase):
                                 follow=True)
         self.assertContains(resp, "already mapped to Evidentia")
         self.assertEqual(CodeMapping.objects.get(platform=self.nw, code="ALLINV").group, self.evi)
+
+
+class DuplicateRateCheckLinkTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def test_show_entries_link_lists_the_duplicates(self):
+        e = RateCardEntry.objects.filter(platform__isnull=True).first()
+        RateCardEntry.objects.bulk_create([RateCardEntry(fund=e.fund, group=e.group, effective_from=e.effective_from,
+                                                         rate=D("0.0009"))])  # bypasses the duplicate validation
+        resp = self.client.get(reverse("master:overview"))
+        sec = next(x for x in resp.context["sections"] if x["title"] == "Duplicate rate card entries")
+        (label, url), = sec["links"][0]
+        self.assertEqual(label, "Show entries")
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual({x.rate for x in page.context["cl"].result_list
+                          if x.effective_from == e.effective_from}, {e.rate, D("0.0009")})
+        self.assertTrue(all(x.platform_id is None and x.group_id == e.group_id for x in page.context["cl"].result_list))
+
+
+class DirectClientTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+        from .models import DirectClient
+        cls.direct = Platform.objects.create(name="Direct_clients", data_source=Platform.REGISTRY)
+        cls.apex = DirectClient.objects.create(group=cls.evi, investor_name="Apex Fund Services",
+                                               investor_number="U0013199817", bank_details="BSB 062-000",
+                                               contact_emails="a@apex.com")
+        cls.client_line = RebateLine.objects.create(row_id="R0900", fund=cls.stif, platform=cls.direct,
+                                                    group=cls.evi, direct_client=cls.apex)
+
+    def test_list_puts_group_first_and_links_the_lines(self):
+        resp = self.client.get("/admin/master/directclient/")
+        self.assertEqual(list(resp.context["cl"].result_list), [self.apex])
+        heads = [h["text"] for h in resp.context["result_headers"]][1:]   # after the tick box
+        self.assertEqual([h.lower() for h in heads[:3]], ["rebate group", "investor name", "investor number"])
+        self.assertContains(resp, f'/admin/master/rebateline/{self.client_line.pk}/change/">R0900</a>')
+        self.assertContains(self.client.get("/admin/"), "/admin/master/directclient/")
+
+    def test_add_and_edit_keep_history(self):
+        from .models import DirectClient
+        data = {"group": self.evi.pk, "investor_name": "Generation Life", "investor_number": "U0014281215",
+                "bank_details": "BSB 083-817", "contact_emails": "x@genlife.com", "notes": "",
+                "lines-TOTAL_FORMS": "0", "lines-INITIAL_FORMS": "0"}
+        resp = self.client.post("/admin/master/directclient/add/", data)
+        self.assertEqual(resp.status_code, 302)
+        c = DirectClient.objects.get(investor_name="Generation Life")
+        self.assertEqual(self.evi.direct_clients.count(), 2)   # a group can have several direct clients
+        self.client.post(f"/admin/master/directclient/{c.pk}/change/", {**data, "bank_details": "BSB 222-222"})
+        self.assertEqual(c.history.count(), 2)
+        self.assertEqual(c.history.latest().bank_details, "BSB 222-222")
+        self.assertEqual(self.client.get(f"/admin/master/directclient/{c.pk}/history/").status_code, 200)
+
+    def test_client_page_lists_its_master_lines(self):
+        resp = self.client.get(f"/admin/master/directclient/{self.apex.pk}/change/")
+        self.assertContains(resp, "Master lines paid to this client")
+        self.assertContains(resp, "R0900")
+
+    def test_lines_link_to_a_direct_client_not_bank_details(self):
+        resp = self.client.get(f"/admin/master/rebateline/{self.client_line.pk}/change/")
+        self.assertContains(resp, 'name="direct_client"')
+        self.assertNotContains(resp, 'name="payment_details"')
+        self.assertNotContains(resp, 'name="contact_emails"')
+
+    def test_platform_contact_and_plain_groups(self):
+        resp = self.client.get(f"/admin/master/platform/{self.hub.pk}/change/")
+        self.assertContains(resp, "Platform contact")
+        self.assertNotContains(resp, "When data usually arrives")
+        group_form = self.client.get(f"/admin/master/rebategroup/{self.evi.pk}/change/")
+        self.assertNotContains(group_form, "Contact emails")
+        self.assertNotContains(group_form, "Payment details")

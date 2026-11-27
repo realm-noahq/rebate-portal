@@ -1,9 +1,10 @@
 {% load i18n admin_urls %}
 {% comment %}
   Replaces the "Action: [dropdown] Go" bar with buttons.
-  Add is a link. Delete is an admin action on the ticked rows: each button posts index=N, which tells Django to run
-  the Nth hidden "action" input – the same mechanism the built-in Go button uses.
-  Single-row actions (Edit, View history, Delete) are on the right-click menu (static/master/row-menu.js).
+  Add is the only visible button. Edit, View history and Delete are on the right-click menu
+  (static/master/row-menu.js). Delete still runs Django's delete action (with its "Are you sure?" page): the menu
+  ticks the rows and clicks the hidden button below, which posts index=N to run the Nth hidden "action" input –
+  the same mechanism the built-in Go button uses.
 {% endcomment %}
 <div class="actions rh-actions">
   {% block actions %}
@@ -12,9 +13,8 @@
     {% endif %}
     {% for value, label in action_form.fields.action.choices %}{% if value %}<input type="hidden" name="action" value="{{ value }}">{% endif %}{% endfor %}
     {% for value, label in action_form.fields.action.choices %}{% if value %}
-      <button type="submit" class="button rh-btn{% if value == 'delete_selected' %} rh-danger{% endif %}"
-              name="index" value="{{ forloop.counter0|add:-1 }}"
-              title="Tick the rows to {{ label|lower }}">{{ label }}</button>
+      <button type="submit" class="button rh-btn{% if value == 'delete_selected' %} rh-delete{% endif %}"
+              name="index" value="{{ forloop.counter0|add:-1 }}" hidden tabindex="-1" aria-hidden="true">{{ label }}</button>
     {% endif %}{% endfor %}
     {% block actions-counter %}
     {% if actions_selection_counter %}
@@ -28,6 +28,6 @@
         {% endif %}
     {% endif %}
     {% endblock %}
-    <span class="rh-hint">Click a name to open it, or right-click a row for Edit, History and Delete.</span>
+    <span class="rh-hint">Click a name to open it, or right-click a row for Edit, History and Delete. Tick rows first to delete several at once.</span>
   {% endblock %}
 </div>

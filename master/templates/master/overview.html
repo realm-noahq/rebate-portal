@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Overview</h1>
-    <p class="sub">{{ quarter }} · as at {{ as_at|date:"j M Y" }} (first day of the quarter)</p>
+    <p class="countdown">{{ countdown.days }} day{{ countdown.days|pluralize }} until {{ countdown.label }}</p>
   </div>
   <form class="filters">
     {% include "master/_period.html" %}
@@ -13,13 +13,18 @@
 </div>
 
 <div class="grid kpis">
-  <a class="kpi" href="{% url 'master:lines' %}?{{ period_qs }}"><div class="n">{{ active }}</div><div class="l">Active lines</div></a>
-  <div class="kpi"><div class="n">{{ removed }}</div><div class="l">Removed · {{ not_started }} not started</div></div>
-  <a class="kpi" href="{% url 'master:rates' %}?{{ period_qs }}"><div class="n">{{ n_platforms }}</div><div class="l">Platforms · {{ n_funds }} funds</div></a>
-  <a class="kpi" href="{% url 'master:rates' %}?{{ period_qs }}#groups"><div class="n">{{ n_groups }}</div><div class="l">Rebate groups</div></a>
-  <a class="kpi" href="{% url 'master:rates' %}#overrides"><div class="n">{{ overrides }}</div><div class="l">Ad hoc changes &amp; overrides in force</div></a>
-  <a class="kpi {% if open_changes %}warn{% endif %}" href="{% url 'master:rates' %}#changes"><div class="n">{{ open_changes|length }}</div><div class="l">Open rate changes</div></a>
-  <a class="kpi {% if issues %}alert{% endif %}" href="#checks"><div class="n">{{ issues }}</div><div class="l">Data check items</div></a>
+  <a class="kpi {% if new_lines %}good{% endif %}" href="{% url 'master:lines' %}?check=new&amp;status=&amp;{{ period_qs }}">
+    <div class="n">{{ new_lines }}</div><div class="l">New rebates</div><div class="m">lines starting in {{ quarter }}</div></a>
+  <a class="kpi" href="{% url 'master:rates' %}?show=card&amp;{{ period_qs }}#changes">
+    <div class="n">{{ increases }}</div><div class="l">Rate increases</div>
+    <div class="m">in {{ quarter }}{% if decreases %} · {{ decreases }} decrease{{ decreases|pluralize }}{% endif %}</div></a>
+  <a class="kpi" href="{% url 'master:rates' %}?show=adhoc&amp;{{ period_qs }}#changes">
+    <div class="n">{{ adhoc_count }}</div><div class="l">Ad hoc changes</div>
+    <div class="m">{{ quarter }} only{% if adhoc_count %} · {{ adhoc_lines }} line{{ adhoc_lines|pluralize }}{% endif %}</div></a>
+  <a class="kpi {% if open_changes %}warn{% endif %}" href="{% url 'master:rates' %}?{{ period_qs }}#changes">
+    <div class="n">{{ open_changes|length }}</div><div class="l">Open rate changes</div><div class="m">proposed or agreement executed</div></a>
+  <a class="kpi {% if issues %}alert{% endif %}" href="#checks">
+    <div class="n">{{ issues }}</div><div class="l">Data check items</div><div class="m">to fix or confirm</div></a>
 </div>
 
 <div class="grid two">
@@ -64,7 +69,7 @@
   {% if s.rows %}
   <div class="scroll" style="max-height:340px">
   <table>
-    <thead><tr>{% for h in s.head %}<th>{{ h }}</th>{% endfor %}
+    <thead><tr>{% for h in s.head %}<th>{{ h }}</th>{% endfor %}{% if s.links %}<th></th>{% endif %}
       {% if s.action %}<th class="num">
         <form method="post" action="{{ request.get_full_path }}">{% csrf_token %}
           <input type="hidden" name="action" value="{{ s.action.kind }}">
@@ -72,6 +77,8 @@
           <button class="btn small">{{ s.action.all_label }}</button>
         </form></th>{% endif %}</tr></thead>
     <tbody>{% for r in s.rows %}<tr>{% for v in r %}<td>{% if v is None %}{% else %}{{ v }}{% endif %}</td>{% endfor %}
+      {% if s.links %}{% with links=s.links|index:forloop.counter0 %}<td class="num jump">{% for label, url in links %}
+        <a class="btn ghost small" href="{{ url }}">{{ label }}{% if forloop.first %} &rarr;{% endif %}</a>{% endfor %}</td>{% endwith %}{% endif %}
       {% if s.action %}{% with id=s.action.ids|index:forloop.counter0 %}<td class="num">{% if id %}
         <form method="post" action="{{ request.get_full_path }}">{% csrf_token %}
           <input type="hidden" name="action" value="{{ s.action.kind }}"><input type="hidden" name="line_id" value="{{ id }}">

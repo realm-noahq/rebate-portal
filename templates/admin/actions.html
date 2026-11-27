@@ -1,8 +1,9 @@
 {% load i18n admin_urls %}
 {% comment %}
   Replaces the "Action: [dropdown] Go" bar with buttons.
-  Add is a link. Edit / Delete are admin actions: each button posts index=N, which tells Django to run
+  Add is a link. Delete is an admin action on the ticked rows: each button posts index=N, which tells Django to run
   the Nth hidden "action" input – the same mechanism the built-in Go button uses.
+  Single-row actions (Edit, View history, Delete) are on the right-click menu (static/master/row-menu.js).
 {% endcomment %}
 <div class="actions rh-actions">
   {% block actions %}
@@ -13,7 +14,7 @@
     {% for value, label in action_form.fields.action.choices %}{% if value %}
       <button type="submit" class="button rh-btn{% if value == 'delete_selected' %} rh-danger{% endif %}"
               name="index" value="{{ forloop.counter0|add:-1 }}"
-              title="{% if value == 'edit_selected' %}Tick one row, then Edit{% else %}Tick the rows to {{ label|lower }}{% endif %}">{{ label }}</button>
+              title="Tick the rows to {{ label|lower }}">{{ label }}</button>
     {% endif %}{% endfor %}
     {% block actions-counter %}
     {% if actions_selection_counter %}
@@ -27,5 +28,6 @@
         {% endif %}
     {% endif %}
     {% endblock %}
+    <span class="rh-hint">Click a name to open it, or right-click a row for Edit, History and Delete.</span>
   {% endblock %}
 </div>

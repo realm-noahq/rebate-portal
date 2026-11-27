@@ -126,8 +126,9 @@ class PageTests(TestCase):
             resp = self.client.get(f"/admin/master/{model}/")
             self.assertEqual(resp.status_code, 200, model)
             self.assertContains(resp, ">Add</a>")
-            self.assertContains(resp, ">Edit</button>")
+            self.assertNotContains(resp, ">Edit</button>")
             self.assertContains(resp, ">Delete</button>")
+            self.assertContains(resp, "master/row-menu.js")
             self.assertNotContains(resp, "Delete selected")
         self.assertEqual(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/").status_code, 200)
         self.assertContains(self.client.get("/admin/master/rebateline/add/"), 'value="R0003"')
@@ -145,20 +146,10 @@ class PageTests(TestCase):
                       "/admin/master/rebategroup/"):
             self.assertContains(home, f'href="{shown}"')
 
-    def test_edit_button_opens_one_row(self):
-        url = "/admin/master/rebategroup/"
-        resp = self.client.post(url, {"action": ["edit_selected", "delete_selected"], "index": "0",
-                                      "_selected_action": [self.evi.pk]})
-        self.assertRedirects(resp, f"/admin/master/rebategroup/{self.evi.pk}/change/", fetch_redirect_response=False)
-        other = RebateGroup.objects.create(name="Other")
-        resp = self.client.post(url, {"action": ["edit_selected", "delete_selected"], "index": "0",
-                                      "_selected_action": [self.evi.pk, other.pk]}, follow=True)
-        self.assertContains(resp, "Tick exactly one row")
-
     def test_delete_button_asks_to_confirm(self):
         g = RebateGroup.objects.create(name="Temp group")
-        resp = self.client.post("/admin/master/rebategroup/", {"action": ["edit_selected", "delete_selected"],
-                                                               "index": "1", "_selected_action": [g.pk]})
+        resp = self.client.post("/admin/master/rebategroup/", {"action": ["delete_selected"],
+                                                               "index": "0", "_selected_action": [g.pk]})
         self.assertContains(resp, "Are you sure")
         resp = self.client.post("/admin/master/rebategroup/", {"action": "delete_selected", "post": "yes",
                                                                "_selected_action": [g.pk]})

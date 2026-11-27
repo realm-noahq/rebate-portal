@@ -22,6 +22,9 @@
 </header>
 {% endblock %}
 
+{# Right-click menu on list rows (Edit / View history / Delete / Add new). #}
+{% block extrabody %}{{ block.super }}{% if cl %}<script src="{% static 'master/row-menu.js' %}" defer></script>{% endif %}{% endblock %}
+
 {# The Back button replaces the breadcrumb trail. #}
 {% block nav-breadcrumbs %}{% endblock %}
 {% block pretitle %}{% back_link %}{% endblock %}

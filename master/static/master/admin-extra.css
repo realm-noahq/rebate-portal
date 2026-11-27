@@ -148,3 +148,19 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 #content-related .module h2 { background: #fafbfc; color: var(--rh-text); font-size: 14px; }
 #content-related h3 { color: var(--rh-muted); }
 @media (max-width: 900px) { .dashboard #content { grid-template-columns: 1fr; } }
+
+#changelist .actions.rh-actions .rh-hint { margin-left: auto; color: var(--rh-muted); font-size: 12px; }
+
+/* right-click menu on list rows */
+.rh-menu { position: fixed; z-index: 1000; min-width: 190px; background: #fff; border: 1px solid var(--rh-line);
+  border-radius: 8px; box-shadow: 0 10px 30px rgba(16, 24, 40, .18); padding: 4px; font-size: 14px; }
+.rh-menu[hidden] { display: none; }
+.rh-menu-head { padding: 6px 10px 4px; font-size: 12px; color: var(--rh-muted); max-width: 280px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rh-menu-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px;
+  border-radius: 5px; font: inherit; color: var(--rh-text); cursor: pointer; }
+.rh-menu-item:hover, .rh-menu-item:focus { background: #e8edf6; outline: none; }
+.rh-menu-item.danger { color: #b42318; }
+.rh-menu-item.danger:hover, .rh-menu-item.danger:focus { background: #fdecea; }
+.rh-menu-sep { height: 1px; background: var(--rh-line); margin: 4px 2px; }
+#result_list tbody tr.rh-menu-row td, #result_list tbody tr.rh-menu-row th { background: #eef3fb; }

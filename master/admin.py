@@ -25,26 +25,15 @@ admin.site.unregister(Group)
 admin.site.unregister(User)
 
 
-# ---- list-page buttons: Add (link) + Edit + Delete (actions) ---------------------------------
-@admin.action(description="Edit", permissions=["change"])
-def edit_selected(modeladmin, request, queryset):
-    if queryset.count() != 1:
-        modeladmin.message_user(request, "Tick exactly one row, then click Edit.", messages.WARNING)
-        return None
-    opts = modeladmin.model._meta
-    return HttpResponseRedirect(reverse(f"admin:{opts.app_label}_{opts.model_name}_change",
-                                        args=[queryset.first().pk]))
-
-
+# ---- list pages: Add (link) + Delete (works on ticked rows) -----------------------------------
+# Editing one row is done by clicking its name or from the right-click menu (static/master/row-menu.js).
 @admin.action(description="Delete", permissions=["delete"])
 def delete_selected(modeladmin, request, queryset):
     # Same as Django's built-in delete (with its confirmation page), just labelled "Delete".
     return django_delete_selected(modeladmin, request, queryset)
 
 
-# Re-register so the buttons appear in the order Edit, Delete.
 admin.site.disable_action("delete_selected")
-admin.site.add_action(edit_selected, "edit_selected")
 admin.site.add_action(delete_selected, "delete_selected")
 
 

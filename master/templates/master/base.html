@@ -1,0 +1,33 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Rebate Hub{% endblock %} · Rebate Hub</title>
+  <link rel="stylesheet" href="{% static 'master/app.css' %}">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="{% url 'master:overview' %}">Rebate Hub</a>
+    <nav>
+      {% with n=request.resolver_match.url_name %}
+      <a href="{% url 'master:overview' %}" class="{% if n == 'overview' %}on{% endif %}">Overview</a>
+      <a href="{% url 'master:lines' %}" class="{% if n == 'lines' %}on{% endif %}">Master lines</a>
+      <a href="{% url 'master:rates' %}" class="{% if n == 'rates' %}on{% endif %}">Rates</a>
+      <a href="{% url 'master:checks' %}" class="{% if n == 'checks' %}on{% endif %}">Data checks</a>
+      <a href="{% url 'master:quarter' %}" class="{% if n == 'quarter' %}on{% endif %}">Quarter set-up</a>
+      <a href="{% url 'admin:index' %}">Edit data</a>
+      {% endwith %}
+    </nav>
+    <div class="user">
+      {{ request.user.get_username }}
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

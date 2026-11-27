@@ -1,0 +1,74 @@
+{% extends "master/base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+  <div>
+    <h1>Rebate master</h1>
+    <p class="sub" style="margin:0">Status and rates as at {{ as_at|date:"j M Y" }}. Next Row ID: <b>{{ next_row_id }}</b></p>
+  </div>
+  <form class="filters" style="margin:0 0 0 auto">
+    <label>Rates as at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
+    <button class="btn ghost">Show</button>
+  </form>
+</div>
+
+<div class="grid kpis">
+  <div class="kpi"><div class="n">{{ totals.active }}</div><div class="l">Active lines</div></div>
+  <div class="kpi"><div class="n">{{ totals.removed }}</div><div class="l">Removed</div></div>
+  <div class="kpi"><div class="n">{{ totals.not_started }}</div><div class="l">Not started yet</div></div>
+  <div class="kpi"><div class="n">{{ totals.overrides }}</div><div class="l">Overrides in force</div></div>
+  <a class="kpi {% if totals.attention %}alert{% endif %}" href="{% url 'master:checks' %}?as_at={{ as_at|date:'Y-m-d' }}" style="text-decoration:none;color:inherit">
+    <div class="n">{{ totals.attention }}</div><div class="l">Need attention →</div></a>
+  <div class="kpi"><div class="n">{{ n_groups }}</div><div class="l">Rebate groups · {{ n_mappings }} code mappings</div></div>
+</div>
+
+<div class="panel">
+  <h2>By platform</h2>
+  <table>
+    <thead><tr><th>Platform</th><th>Data source</th><th>Calculation</th><th class="num">Total</th><th class="num">Active</th>
+      <th class="num">Removed</th><th class="num">Not started</th><th class="num">Overrides</th><th class="num">Attention</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&as_at={{ as_at|date:'Y-m-d' }}">{{ r.platform }}</a></td>
+        <td class="muted">{{ r.platform.get_data_source_display }}</td>
+        <td class="muted">{{ r.platform.calc_method }}</td>
+        <td class="num">{{ r.total }}</td><td class="num">{{ r.active }}</td><td class="num">{{ r.removed }}</td>
+        <td class="num">{{ r.not_started }}</td><td class="num">{{ r.overrides }}</td>
+        <td class="num">{% if r.attention %}<span class="pill err">{{ r.attention }}</span>{% else %}–{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="grid two">
+  <div class="panel">
+    <h2>Rate card changes from {{ quarter }} onwards</h2>
+    {% if upcoming %}
+    <table>
+      <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th><th>Reference</th></tr></thead>
+      <tbody>{% for e in upcoming %}
+        <tr><td>{{ e.effective_from|date:"d/m/Y" }}</td><td>{{ e.fund.short_name|default:e.fund.code }}</td><td>{{ e.group }}</td>
+          <td>{{ e.platform|default:"All" }}</td><td class="num">{{ e.rate_bps }}</td><td class="muted">{{ e.reference }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}<p class="muted">None.</p>{% endif %}
+  </div>
+  <div class="panel">
+    <h2>Open rate changes</h2>
+    {% if open_changes %}
+    <table>
+      <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Status</th></tr></thead>
+      <tbody>{% for c in open_changes %}
+        <tr><td>{{ c.effective_from|date:"d/m/Y" }}</td><td>{{ c.fund.short_name|default:c.fund.code }}</td>
+          <td><a href="{% url 'admin:master_ratechange_change' c.pk %}">{{ c.group }}</a></td><td>{{ c.get_status_display }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}
+      <p class="muted">No rate changes in the register yet. Log each agreed change in
+        <a href="{% url 'admin:master_ratechange_add' %}">Rate changes</a> to track it platform by platform until it shows up in their data.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

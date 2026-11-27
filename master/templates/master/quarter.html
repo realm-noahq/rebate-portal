@@ -1,0 +1,38 @@
+{% extends "master/base.html" %}{% load rebate %}
+{% block title %}Quarter set-up{% endblock %}
+{% block content %}
+<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+  <div>
+    <h1>Quarter set-up · {{ year }} Q{{ q }}</h1>
+    <p class="sub" style="margin:0">{{ start|date:"j M" }} – {{ end|date:"j M Y" }}. One row per platform, fund and group with a master line live in the quarter.
+      Rate shown is the rate at quarter end. Download this to replace the hand-typed Dashboard rows in the tracker.</p>
+  </div>
+  <form class="filters" style="margin:0 0 0 auto">
+    <label>Year <select name="year">{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+    <label>Quarter <select name="q">{% for n in "1234" %}<option value="{{ n }}" {% if n|add:0 == q %}selected{% endif %}>Q{{ n }}</option>{% endfor %}</select></label>
+    <button class="btn ghost">Show</button>
+    <a class="btn" href="?year={{ year }}&q={{ q }}&format=xlsx">Download Excel</a>
+  </form>
+</div>
+
+<div class="grid kpis">
+  <div class="kpi"><div class="n">{{ rows|length }}</div><div class="l">Tracker rows</div></div>
+  <div class="kpi {% if n_notes %}alert{% endif %}"><div class="n">{{ n_notes }}</div><div class="l">Rows with a note (rate change, mixed rates…)</div></div>
+</div>
+
+<div class="panel">
+<div class="scroll">
+<table>
+  <thead><tr><th>Platform</th><th>Fund</th><th>APIR</th><th>Group</th><th class="num">Rate (bps)</th><th class="num">Lines</th><th>Note</th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr>
+      <td>{{ r.platform.name }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
+      <td>{% if r.group %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ r.fund.id }}&group={{ r.group.id }}&status=&as_at={{ end|date:'Y-m-d' }}">{{ r.group }}</a>{% else %}–{% endif %}</td>
+      <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td><td class="num">{{ r.lines }}</td>
+      <td class="note">{{ r.note }}</td>
+    </tr>
+  {% endfor %}</tbody>
+</table>
+</div>
+</div>
+{% endblock %}

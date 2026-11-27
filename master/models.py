@@ -1,0 +1,266 @@
+"""Rebate master data.
+
+The model mirrors the v6 master workbook:
+  Lists        -> Fund, Platform, RebateGroup
+  Rebate_Master-> RebateLine
+  Rate_Card    -> RateCardEntry   (effective-dated, never overwritten)
+  Overrides    -> RateOverride    (effective-dated, per line)
+and adds what the workbook could not hold well:
+  CodeMapping  -> platform codes (Hub24 MP codes, Netwealth dealer codes, ...) -> group
+  RateChange   -> register of agreed rate changes and their roll-out per platform
+
+Rates are stored as decimals (0.0004 = 4 bps = 0.04% p.a.).
+"""
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models.functions import Lower
+from simple_history.models import HistoricalRecords
+
+RATE = dict(max_digits=10, decimal_places=7)
+
+
+class Fund(models.Model):
+    code = models.CharField("APIR code", max_length=12, unique=True)
+    name = models.CharField(max_length=200)
+    short_name = models.CharField(max_length=40, blank=True, help_text="Name used on the quarterly tracker, e.g. STIF, SIF, GHIF AUD.")
+    standard_fee = models.DecimalField("Standard fee (ex GST)", null=True, blank=True, **RATE)
+    note = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["code"]
+
+    def __str__(self):
+        return f"{self.short_name or self.name} ({self.code})"
+
+
+class Platform(models.Model):
+    PLATFORM_DATA = "platform_data"
+    STATEMENT_ONLY = "statement_only"
+    REGISTRY = "registry"
+    DATA_SOURCE_CHOICES = [
+        (PLATFORM_DATA, "Platform provides data file"),
+        (STATEMENT_ONLY, "Statement / invoice only (manual amount)"),
+        (REGISTRY, "Registry reports (Boardroom)"),
+    ]
+
+    name = models.CharField(max_length=60, unique=True, help_text="Short key, e.g. Hub, Netwealth, BT_Panorama.")
+    display_name = models.CharField(max_length=120, blank=True)
+    data_source = models.CharField(max_length=20, choices=DATA_SOURCE_CHOICES, default=PLATFORM_DATA)
+    calc_method = models.CharField("Calculation method", max_length=255, blank=True)
+    data_expected = models.CharField("When data usually arrives", max_length=255, blank=True)
+    contact_emails = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    sort_order = models.PositiveIntegerField(default=100)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+
+    def __str__(self):
+        return self.display_name or self.name
+
+
+class RebateGroup(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    contact_emails = models.TextField(blank=True)
+    payment_details = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = [Lower("name")]
+        constraints = [models.UniqueConstraint(Lower("name"), name="uniq_group_name_ci")]
+
+    def __str__(self):
+        return self.name
+
+
+class RebateLine(models.Model):
+    """One row of the master list: a fund held via a platform for a rebate group/portfolio."""
+
+    row_id = models.CharField("Row ID", max_length=12, unique=True)
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="lines")
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="lines")
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="lines", null=True, blank=True)
+    dealer_group = models.CharField("Dealer group / investment manager", max_length=200, blank=True)
+    managed_account_series = models.CharField(max_length=200, blank=True)
+    managed_portfolio = models.CharField(max_length=200, blank=True)
+    portfolio_code = models.CharField(max_length=60, blank=True, db_index=True)
+    registered_scheme = models.CharField(max_length=120, blank=True)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True, help_text="Set this to remove the line. Never delete a line.")
+    note = models.TextField(blank=True)
+    payment_details = models.TextField("Payment details (direct)", blank=True)
+    contact_emails = models.TextField("Contact emails (direct)", blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["row_id"]
+
+    def __str__(self):
+        label = self.managed_portfolio or self.dealer_group or (self.group.name if self.group else "")
+        return f"{self.row_id} · {self.platform.name} · {self.fund.code} · {label}"
+
+    def clean(self):
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "End date is before start date."})
+
+    @staticmethod
+    def next_row_id():
+        nums = []
+        for rid in RebateLine.objects.values_list("row_id", flat=True):
+            try:
+                nums.append(int(rid[1:]))
+            except ValueError:
+                pass
+        return f"R{(max(nums) if nums else 0) + 1:04d}"
+
+
+class RateCardEntry(models.Model):
+    """Rate for fund + rebate group, optionally for one platform only, from a date.
+
+    Add a new entry to change a rate; never edit the old one (it is the history).
+    A platform-specific entry beats an 'All platforms' entry.
+    """
+
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="rate_cards")
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name="rate_cards", help_text="Leave blank for all platforms.")
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="rate_cards")
+    effective_from = models.DateField()
+    rate = models.DecimalField(**RATE, help_text="Decimal, e.g. 0.0004 for 4 bps.")
+    reference = models.CharField("Reference / approval", max_length=255, blank=True)
+    note = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["fund__code", Lower("group__name"), "platform__name", "effective_from"]
+        verbose_name = "rate card entry"
+        verbose_name_plural = "rate card"
+
+    def __str__(self):
+        return f"{self.fund.code} · {self.group} · {self.platform or 'All'} · from {self.effective_from}: {self.rate_bps} bps"
+
+    @property
+    def rate_bps(self):
+        return round(float(self.rate) * 10000, 2)
+
+    def clean(self):
+        if not (self.fund_id and self.group_id and self.effective_from):
+            return
+        dup = RateCardEntry.objects.filter(
+            fund_id=self.fund_id, group_id=self.group_id, platform_id=self.platform_id,
+            effective_from=self.effective_from).exclude(pk=self.pk)
+        if dup.exists():
+            raise ValidationError("There is already a rate for this fund, group and platform from that date. "
+                                  "Use a different effective date.")
+
+
+class RateOverride(models.Model):
+    """One-off rate for a single line. Leave the rate blank to end an override."""
+
+    line = models.ForeignKey(RebateLine, on_delete=models.PROTECT, related_name="overrides")
+    effective_from = models.DateField()
+    rate = models.DecimalField(null=True, blank=True, help_text="Leave blank to end the override.", **RATE)
+    reference = models.CharField("Reference / approval", max_length=255, blank=True)
+    note = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["line__row_id", "effective_from"]
+        constraints = [models.UniqueConstraint(fields=["line", "effective_from"], name="uniq_override_line_date")]
+
+    def __str__(self):
+        return f"{self.line.row_id} from {self.effective_from}: {self.rate if self.rate is not None else 'ends'}"
+
+
+class CodeMapping(models.Model):
+    """A code as it appears in a platform's data file, mapped to a rebate group (and optionally a line)."""
+
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="code_mappings")
+    code = models.CharField(max_length=80)
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="code_mappings")
+    line = models.ForeignKey(RebateLine, on_delete=models.SET_NULL, null=True, blank=True, related_name="code_mappings")
+    description = models.CharField(max_length=255, blank=True)
+    note = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["platform__name", "code"]
+        constraints = [models.UniqueConstraint(fields=["platform", "code"], name="uniq_mapping_platform_code")]
+
+    def __str__(self):
+        return f"{self.platform.name}: {self.code} → {self.group}"
+
+
+class RateChange(models.Model):
+    """An agreed (or proposed) rate change and where it is up to."""
+
+    PROPOSED = "proposed"
+    AGREED = "agreed"
+    EXECUTED = "executed"
+    LOADED = "loaded"
+    CLOSED = "closed"
+    STATUS_CHOICES = [
+        (PROPOSED, "Proposed"),
+        (AGREED, "Agreed"),
+        (EXECUTED, "Agreement executed"),
+        (LOADED, "Loaded in rate card"),
+        (CLOSED, "Closed – all platforms confirmed"),
+    ]
+
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="rate_changes")
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="rate_changes")
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name="rate_changes", help_text="Leave blank if it applies on all platforms.")
+    old_rate = models.DecimalField(null=True, blank=True, **RATE)
+    new_rate = models.DecimalField(**RATE)
+    effective_from = models.DateField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PROPOSED)
+    agreement_reference = models.CharField(max_length=255, blank=True, help_text="Agreement / amendment file name or link.")
+    rate_card_entry = models.ForeignKey(RateCardEntry, on_delete=models.SET_NULL, null=True, blank=True,
+                                        related_name="rate_changes")
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-effective_from", "fund__code"]
+
+    def __str__(self):
+        return f"{self.fund.code} · {self.group} · {self.platform or 'All'} → {self.new_rate} from {self.effective_from}"
+
+
+class RateChangeNotice(models.Model):
+    """Roll-out of a rate change to one platform."""
+
+    NOT_NOTIFIED = "not_notified"
+    NOTIFIED = "notified"
+    CONFIRMED = "confirmed"
+    SEEN = "seen"
+    NA = "na"
+    STATUS_CHOICES = [
+        (NOT_NOTIFIED, "Not notified"),
+        (NOTIFIED, "Platform notified"),
+        (CONFIRMED, "Platform confirmed"),
+        (SEEN, "New rate seen in platform data"),
+        (NA, "Not applicable"),
+    ]
+
+    rate_change = models.ForeignKey(RateChange, on_delete=models.CASCADE, related_name="notices")
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="rate_change_notices")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=NOT_NOTIFIED)
+    notified_on = models.DateField(null=True, blank=True)
+    confirmed_on = models.DateField(null=True, blank=True)
+    first_seen_period = models.CharField(max_length=20, blank=True, help_text="e.g. 2026 Q4")
+    notes = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["platform__sort_order", "platform__name"]
+        constraints = [models.UniqueConstraint(fields=["rate_change", "platform"], name="uniq_notice_platform")]
+
+    def __str__(self):
+        return f"{self.platform.name}: {self.get_status_display()}"

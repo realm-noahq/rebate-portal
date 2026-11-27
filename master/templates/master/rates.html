@@ -1,0 +1,60 @@
+{% extends "master/base.html" %}{% load rebate %}
+{% block title %}Rates{% endblock %}
+{% block content %}
+<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+  <div>
+    <h1>Rate card</h1>
+    <p class="sub" style="margin:0">Rate in bps for each rebate group and fund, as at {{ as_at|date:"j M Y" }}. Orange = a different rate on a specific platform.</p>
+  </div>
+  <form class="filters" style="margin:0 0 0 auto">
+    <label>As at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
+    <button class="btn ghost">Show</button>
+    <a class="btn" href="{% url 'admin:master_ratecardentry_add' %}">Add rate</a>
+  </form>
+</div>
+
+<div class="panel">
+<div class="scroll">
+<table class="matrix">
+  <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}">{{ row.group }}</a></td>
+      {% for c in row.cells %}
+        <td>{% if c %}
+          <a class="rate" href="{% url 'admin:master_ratecardentry_changelist' %}?group__id__exact={{ c.group.pk }}&fund__id__exact={{ c.fund.pk }}">{{ c.rate|default:"–" }}</a>
+          {% for p, r in c.exceptions %}<div class="exc">{{ p }}: {{ r }}</div>{% endfor %}
+          <div class="meta">{{ c.lines }} active line{{ c.lines|pluralize }}{% if c.history > 1 %} · {{ c.history }} entries{% endif %}</div>
+        {% endif %}</td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</div>
+
+<div class="grid two">
+  <div class="panel">
+    <h2>Rate changes on the card (excluding opening rates)</h2>
+    <table>
+      <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th><th>Reference</th></tr></thead>
+      <tbody>{% for e in recent %}
+        <tr><td>{{ e.effective_from|date:"d/m/Y" }}</td><td>{{ e.fund.short_name|default:e.fund.code }}</td><td>{{ e.group }}</td>
+          <td>{{ e.platform|default:"All" }}</td><td class="num">{{ e.rate|bps }}</td><td class="muted">{{ e.reference }}</td></tr>
+      {% empty %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="panel">
+    <h2>Overrides (single lines)</h2>
+    <table>
+      <thead><tr><th>Line</th><th>From</th><th class="num">bps</th><th>Reference</th></tr></thead>
+      <tbody>{% for o in overrides %}
+        <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}">{{ o.line }}</a></td><td>{{ o.effective_from|date:"d/m/Y" }}</td>
+          <td class="num">{% if o.rate is None %}ends{% else %}{{ o.rate|bps }}{% endif %}</td><td class="muted">{{ o.reference }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

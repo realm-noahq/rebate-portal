@@ -1,0 +1,7 @@
+asgiref==3.13.0
+Django==5.2.19
+django-simple-history==3.13.0
+et_xmlfile==2.0.0
+openpyxl==3.1.5
+sqlparse==0.6.1
+tzdata==2026.6

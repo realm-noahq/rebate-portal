@@ -1,0 +1,31 @@
+{% extends "master/base.html" %}
+{% block title %}Data checks{% endblock %}
+{% block content %}
+<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+  <div>
+    <h1>Data checks</h1>
+    <p class="sub" style="margin:0">Things to fix or confirm in the master, as at {{ as_at|date:"j M Y" }}.</p>
+  </div>
+  <form class="filters" style="margin:0 0 0 auto">
+    <label>As at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
+    <button class="btn ghost">Show</button>
+  </form>
+</div>
+
+{% for title, help, head, rows, level in sections %}
+<section class="panel check">
+  <h2>{{ title }}
+    {% if rows %}<span class="pill {% if level == 'error' %}err{% elif level == 'warn' %}warn{% else %}muted{% endif %}">{{ rows|length }}</span>
+    {% else %}<span class="pill ok">none</span>{% endif %}</h2>
+  {% if help %}<p class="sub">{{ help }}</p>{% endif %}
+  {% if rows %}
+  <div class="scroll" style="max-height:340px">
+  <table>
+    <thead><tr>{% for h in head %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in rows %}<tr>{% for v in r %}<td>{% if v is None %}{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

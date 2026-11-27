@@ -1,0 +1,55 @@
+{% extends "master/base.html" %}{% load rebate %}
+{% block title %}Master lines{% endblock %}
+{% block content %}
+<h1>Master lines</h1>
+<p class="sub">{{ results|length }} line{{ results|length|pluralize }} · rates as at {{ as_at|date:"j M Y" }}. Rates are worked out from the rate card and overrides – edit those, not the line.</p>
+
+<form class="filters">
+  <label>As at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
+  <label>Platform <select name="platform"><option value="">All</option>
+    {% for p in platforms %}<option value="{{ p.id }}" {% if f.platform == p.id|stringformat:"s" %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Fund <select name="fund"><option value="">All</option>
+    {% for x in funds %}<option value="{{ x.id }}" {% if f.fund == x.id|stringformat:"s" %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+  <label>Group <select name="group"><option value="">All</option>
+    {% for g in groups %}<option value="{{ g.id }}" {% if f.group == g.id|stringformat:"s" %}selected{% endif %}>{{ g }}</option>{% endfor %}</select></label>
+  <label>Status <select name="status"><option value="">Any</option>
+    {% for s in statuses %}<option {% if f.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+  <label>Show <select name="check"><option value="">All lines</option>
+    <option value="issues" {% if f.check == 'issues' %}selected{% endif %}>Needs attention</option>
+    <option value="override" {% if f.check == 'override' %}selected{% endif %}>Overrides only</option></select></label>
+  <label>Search <input type="search" name="q" value="{{ f.q }}" placeholder="portfolio, code, client…"></label>
+  <button class="btn">Filter</button>
+  <div class="row-actions">
+    <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
+    <a class="btn" href="{% url 'admin:master_rebateline_add' %}">Add line</a>
+  </div>
+</form>
+
+<div class="scroll">
+<table>
+  <thead><tr><th>Row ID</th><th>Platform</th><th>Fund</th><th>Group</th><th>Portfolio / client</th><th>Code</th>
+    <th>Start</th><th>End</th><th>Status</th><th class="num">Card bps</th><th class="num">Override</th><th class="num">Applied</th><th>Check</th></tr></thead>
+  <tbody>
+  {% for r in results %}
+    <tr>
+      <td><a href="{% url 'admin:master_rebateline_change' r.line.pk %}">{{ r.line.row_id }}</a></td>
+      <td>{{ r.line.platform.name }}</td>
+      <td>{{ r.line.fund.short_name|default:r.line.fund.code }}</td>
+      <td>{{ r.line.group|default:"–" }}</td>
+      <td>{{ r.line.managed_portfolio|default:r.line.dealer_group }}</td>
+      <td class="muted">{{ r.line.portfolio_code }}</td>
+      <td>{{ r.line.start_date|date:"d/m/Y" }}</td>
+      <td>{{ r.line.end_date|date:"d/m/Y" }}</td>
+      <td><span class="pill {% if r.status == 'Active' %}ok{% elif r.status == 'Removed' %}muted{% else %}warn{% endif %}">{{ r.status }}</span></td>
+      <td class="num">{% if r.card_rate is not None %}{{ r.card_rate|bps }}{% endif %}{{ "" }}</td>
+      <td class="num">{% if r.override_rate is not None %}<span class="pill warn">{{ r.override_rate|bps }}</span>{% endif %}</td>
+      <td class="num"><b>{% if r.applied_rate is not None %}{{ r.applied_rate|bps }}{% else %}<span class="pill err">missing</span>{% endif %}</b></td>
+      <td>{% if r.check == 'OK' %}<span class="pill ok">OK</span>{% else %}<span class="pill err">{{ r.check }}</span>{% endif %}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="13" class="muted">No lines match.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

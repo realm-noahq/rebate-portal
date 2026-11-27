@@ -1,60 +1,28 @@
-{% extends "master/base.html" %}
+{% extends "master/base.html" %}{% load rebate %}
 {% block title %}Overview{% endblock %}
 {% block content %}
-<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+<div class="page-head">
   <div>
-    <h1>Rebate master</h1>
-    <p class="sub" style="margin:0">Status and rates as at {{ as_at|date:"j M Y" }}. Next Row ID: <b>{{ next_row_id }}</b></p>
+    <h1>Overview</h1>
+    <p class="sub">{{ quarter }} · as at {{ as_at|date:"j M Y" }} (first day of the quarter)</p>
   </div>
-  <form class="filters" style="margin:0 0 0 auto">
-    <label>Rates as at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
-    <button class="btn ghost">Show</button>
+  <form class="filters">
+    {% include "master/_period.html" %}
+    <button class="btn ghost icon" title="Refresh" aria-label="Refresh">&#x21bb;</button>
   </form>
 </div>
 
 <div class="grid kpis">
-  <div class="kpi"><div class="n">{{ totals.active }}</div><div class="l">Active lines</div></div>
-  <div class="kpi"><div class="n">{{ totals.removed }}</div><div class="l">Removed</div></div>
-  <div class="kpi"><div class="n">{{ totals.not_started }}</div><div class="l">Not started yet</div></div>
-  <div class="kpi"><div class="n">{{ totals.overrides }}</div><div class="l">Overrides in force</div></div>
-  <a class="kpi {% if totals.attention %}alert{% endif %}" href="{% url 'master:checks' %}?as_at={{ as_at|date:'Y-m-d' }}" style="text-decoration:none;color:inherit">
-    <div class="n">{{ totals.attention }}</div><div class="l">Need attention →</div></a>
-  <div class="kpi"><div class="n">{{ n_groups }}</div><div class="l">Rebate groups · {{ n_mappings }} code mappings</div></div>
-</div>
-
-<div class="panel">
-  <h2>By platform</h2>
-  <table>
-    <thead><tr><th>Platform</th><th>Data source</th><th>Calculation</th><th class="num">Total</th><th class="num">Active</th>
-      <th class="num">Removed</th><th class="num">Not started</th><th class="num">Overrides</th><th class="num">Attention</th></tr></thead>
-    <tbody>
-    {% for r in rows %}
-      <tr>
-        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&as_at={{ as_at|date:'Y-m-d' }}">{{ r.platform }}</a></td>
-        <td class="muted">{{ r.platform.get_data_source_display }}</td>
-        <td class="muted">{{ r.platform.calc_method }}</td>
-        <td class="num">{{ r.total }}</td><td class="num">{{ r.active }}</td><td class="num">{{ r.removed }}</td>
-        <td class="num">{{ r.not_started }}</td><td class="num">{{ r.overrides }}</td>
-        <td class="num">{% if r.attention %}<span class="pill err">{{ r.attention }}</span>{% else %}–{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  <a class="kpi" href="{% url 'master:lines' %}?{{ period_qs }}"><div class="n">{{ active }}</div><div class="l">Active lines</div></a>
+  <div class="kpi"><div class="n">{{ removed }}</div><div class="l">Removed · {{ not_started }} not started</div></div>
+  <a class="kpi" href="{% url 'master:rates' %}?{{ period_qs }}"><div class="n">{{ n_platforms }}</div><div class="l">Platforms · {{ n_funds }} funds</div></a>
+  <a class="kpi" href="{% url 'master:rates' %}?{{ period_qs }}#groups"><div class="n">{{ n_groups }}</div><div class="l">Rebate groups</div></a>
+  <a class="kpi" href="{% url 'master:rates' %}#overrides"><div class="n">{{ overrides }}</div><div class="l">Ad hoc changes &amp; overrides in force</div></a>
+  <a class="kpi {% if open_changes %}warn{% endif %}" href="{% url 'master:rates' %}#changes"><div class="n">{{ open_changes|length }}</div><div class="l">Open rate changes</div></a>
+  <a class="kpi {% if issues %}alert{% endif %}" href="#checks"><div class="n">{{ issues }}</div><div class="l">Data check items</div></a>
 </div>
 
 <div class="grid two">
-  <div class="panel">
-    <h2>Rate card changes from {{ quarter }} onwards</h2>
-    {% if upcoming %}
-    <table>
-      <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th><th>Reference</th></tr></thead>
-      <tbody>{% for e in upcoming %}
-        <tr><td>{{ e.effective_from|date:"d/m/Y" }}</td><td>{{ e.fund.short_name|default:e.fund.code }}</td><td>{{ e.group }}</td>
-          <td>{{ e.platform|default:"All" }}</td><td class="num">{{ e.rate_bps }}</td><td class="muted">{{ e.reference }}</td></tr>
-      {% endfor %}</tbody>
-    </table>
-    {% else %}<p class="muted">None.</p>{% endif %}
-  </div>
   <div class="panel">
     <h2>Open rate changes</h2>
     {% if open_changes %}
@@ -62,13 +30,57 @@
       <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Status</th></tr></thead>
       <tbody>{% for c in open_changes %}
         <tr><td>{{ c.effective_from|date:"d/m/Y" }}</td><td>{{ c.fund.short_name|default:c.fund.code }}</td>
-          <td><a href="{% url 'admin:master_ratechange_change' c.pk %}?next={{ request.get_full_path|urlencode }}">{{ c.group }}</a></td><td>{{ c.get_status_display }}</td></tr>
+          <td><a href="{% url 'master:rates' %}?change={{ c.pk }}#changes">{{ c.group }}</a></td><td>{{ c.get_status_display }}</td></tr>
       {% endfor %}</tbody>
     </table>
     {% else %}
-      <p class="muted">No rate changes in the register yet. Log each agreed change in
-        <a href="{% url 'admin:master_ratechange_add' %}?next={{ request.get_full_path|urlencode }}">Rate changes</a> to track it platform by platform until it shows up in their data.</p>
+      <p class="muted">None in the register. <a href="{% url 'master:rates' %}?change=new#changes">Add a rate change</a> on the Rates tab.</p>
     {% endif %}
   </div>
+  <div class="panel">
+    <h2>Rate card changes from {{ quarter }}</h2>
+    {% if upcoming %}
+    <table>
+      <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th></tr></thead>
+      <tbody>{% for e in upcoming %}
+        <tr><td>{{ e.effective_from|date:"d/m/Y" }}</td><td>{{ e.fund.short_name|default:e.fund.code }}</td><td>{{ e.group }}</td>
+          <td>{{ e.platform|default:"All" }}</td><td class="num">{{ e.rate|bps }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}<p class="muted">None.</p>{% endif %}
+  </div>
 </div>
+
+<h2 id="checks" class="section-title">Data checks</h2>
+<p class="sub">Things to fix or confirm in the master. Click a heading to see the rows.</p>
+{% for s in sections %}
+<details class="panel check" {% if s.rows and s.level == 'error' %}open{% endif %}>
+  <summary>
+    <span class="check-title">{{ s.title }}</span>
+    {% if s.rows %}<span class="pill {% if s.level == 'error' %}err{% elif s.level == 'warn' %}warn{% else %}muted{% endif %}">{{ s.rows|length }}</span>
+    {% else %}<span class="pill ok">none</span>{% endif %}
+  </summary>
+  {% if s.help %}<p class="sub">{{ s.help }}</p>{% endif %}
+  {% if s.rows %}
+  <div class="scroll" style="max-height:340px">
+  <table>
+    <thead><tr>{% for h in s.head %}<th>{{ h }}</th>{% endfor %}
+      {% if s.action %}<th class="num">
+        <form method="post" action="{{ request.get_full_path }}">{% csrf_token %}
+          <input type="hidden" name="action" value="{{ s.action.kind }}">
+          {% for id in s.action.ids %}{% if id %}<input type="hidden" name="line_id" value="{{ id }}">{% endif %}{% endfor %}
+          <button class="btn small">{{ s.action.all_label }}</button>
+        </form></th>{% endif %}</tr></thead>
+    <tbody>{% for r in s.rows %}<tr>{% for v in r %}<td>{% if v is None %}{% else %}{{ v }}{% endif %}</td>{% endfor %}
+      {% if s.action %}{% with id=s.action.ids|index:forloop.counter0 %}<td class="num">{% if id %}
+        <form method="post" action="{{ request.get_full_path }}">{% csrf_token %}
+          <input type="hidden" name="action" value="{{ s.action.kind }}"><input type="hidden" name="line_id" value="{{ id }}">
+          <button class="btn ghost small">{{ s.action.label }}</button>
+        </form>{% endif %}</td>{% endwith %}{% endif %}
+    </tr>{% endfor %}</tbody>
+  </table>
+  </div>
+  {% endif %}
+</details>
+{% endfor %}
 {% endblock %}

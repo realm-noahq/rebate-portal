@@ -1,31 +1,150 @@
-/* Rebate Hub tweaks on top of the Django admin look. */
-.rh-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
-.rh-nav a { color: var(--header-link-color); padding: 4px 10px; border-radius: 6px; opacity: .85; }
-.rh-nav a:hover, .rh-nav a.on { opacity: 1; background: rgba(255, 255, 255, .14); text-decoration: none; }
-.rh-nav .theme-toggle { margin-left: 8px; }
+/* Makes the Edit data screens (Django admin) look like the rest of Rebate Hub (see app.css). */
 
-.rh-back {
-  display: inline-block; margin: 0 0 12px; padding: 6px 12px; border-radius: 6px;
-  border: 1px solid var(--hairline-color); background: var(--darkened-bg); color: var(--link-fg);
-  font-weight: 600;
+:root {
+  --rh-bg: #f6f7f9; --rh-panel: #ffffff; --rh-text: #1d2433; --rh-muted: #5d6779; --rh-line: #e2e5eb;
+  --rh-navy: #1f3864; --rh-navy-hover: #2a4a80; --rh-accent: #2f6fd6;
+
+  /* Django admin colour variables, mapped to the app palette */
+  --primary: var(--rh-navy);
+  --secondary: var(--rh-navy);
+  --accent: var(--rh-accent);
+  --primary-fg: #fff;
+  --body-fg: var(--rh-text);
+  --body-bg: var(--rh-panel);
+  --body-quiet-color: var(--rh-muted);
+  --body-medium-color: #3a4356;
+  --body-loud-color: var(--rh-text);
+  --header-color: #fff;
+  --header-branding-color: #fff;
+  --header-bg: var(--rh-navy);
+  --header-link-color: #fff;
+  --breadcrumbs-bg: transparent;
+  --breadcrumbs-fg: var(--rh-muted);
+  --breadcrumbs-link-fg: var(--rh-accent);
+  --link-fg: var(--rh-accent);
+  --link-hover-color: var(--rh-navy);
+  --link-selected-fg: var(--rh-navy);
+  --hairline-color: var(--rh-line);
+  --border-color: #cdd3dd;
+  --error-fg: #b42318;
+  --message-success-bg: #e7f6ee;
+  --message-warning-bg: #fff4e0;
+  --message-error-bg: #fdecea;
+  --darkened-bg: #fafbfc;
+  --selected-bg: #eef2f7;
+  --selected-row: #eef3fb;
+  --button-fg: #fff;
+  --button-bg: var(--rh-navy);
+  --button-hover-bg: var(--rh-navy-hover);
+  --default-button-bg: var(--rh-navy);
+  --default-button-hover-bg: var(--rh-navy-hover);
+  --close-button-bg: #5d6779;
+  --close-button-hover-bg: #3a4356;
+  --delete-button-bg: #b42318;
+  --delete-button-hover-bg: #912018;
+  --object-tools-fg: #fff;
+  --object-tools-bg: var(--rh-navy);
+  --object-tools-hover-bg: var(--rh-navy-hover);
+  --font-family-primary: "Segoe UI", system-ui, -apple-system, sans-serif;
 }
-.rh-back:hover { text-decoration: none; background: var(--selected-bg); }
 
-/* Add / Edit / Delete buttons replace the action dropdown; hide the duplicate "Add X +" button.
-   Django hides the button bar on an empty list, so keep "Add X +" visible then. */
+html, body { background: var(--rh-bg); }
+body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh-text); }
+
+/* ---- top bar (same as app.css header.top) ---- */
+.rh-top { background: var(--rh-navy); color: #fff; }
+.rh-wrap { max-width: 1400px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 24px; height: 52px; }
+/* ".rh-top a:link" beats the admin's general "a:link" colour */
+.rh-top a.rh-brand:link, .rh-top a.rh-brand:visited, .rh-top a.rh-brand:hover { font-weight: 600; font-size: 16px; color: #fff; text-decoration: none; }
+.rh-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.rh-top .rh-nav a:link, .rh-top .rh-nav a:visited { color: #c9d4ea; padding: 6px 10px; border-radius: 6px; font-size: 14px; }
+.rh-top .rh-nav a.on, .rh-top .rh-nav a:hover { color: #fff; background: rgba(255, 255, 255, .12); text-decoration: none; }
+
+/* ---- page frame ---- */
+#container { min-width: 0; }
+#main { width: 100%; max-width: 1400px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 40px; } /* width: #container is a flex column, so auto margins would shrink it */
+#content { padding: 0; }
+#content h1 { font-size: 22px; font-weight: 600; color: var(--rh-text); margin: 0 0 16px; }
+#content h2 { font-weight: 600; }
+.rh-back, .rh-back:visited {
+  display: inline-block; margin: 0 0 14px; padding: 6px 14px; border-radius: 6px;
+  border: 1px solid var(--rh-navy); background: #fff; color: var(--rh-navy); font-weight: 600;
+}
+.rh-back:hover { text-decoration: none; background: #e8edf6; color: var(--rh-navy); }
+
+/* ---- panels: modules, lists, filters, forms ---- */
+.module, #changelist, #changelist-filter, .inline-group, .submit-row, #content-related .module {
+  background: var(--rh-panel); border: 1px solid var(--rh-line); border-radius: 10px;
+}
+.module { overflow: hidden; margin-bottom: 16px; }
+/* "#content" so these beat forms.css, which loads after this file */
+#content .module h2, #content .module caption, #content .inline-group h2,
+#content fieldset .fieldset-heading, #content fieldset .inline-heading, #content :not(.inline-related) .collapse summary {
+  background: #fafbfc; color: var(--rh-text); font-size: 14px; font-weight: 600; letter-spacing: 0;
+  text-transform: none; padding: 10px 14px; border-bottom: 1px solid var(--rh-line);
+}
+.module caption a.section, .module caption a.section:visited { color: var(--rh-text); }
+#changelist { padding: 12px; }
+#changelist .changelist-form-container { min-width: 0; }
+#changelist #toolbar { background: transparent; border: 0; padding: 0 0 10px; }
+#changelist-filter { margin-left: 16px; }
+#changelist-filter h2 { background: #fafbfc; color: var(--rh-text); text-transform: none; font-size: 14px; border-radius: 10px 10px 0 0; }
+#changelist-filter h3, #changelist-filter summary { font-weight: 600; color: var(--rh-text); }
+#changelist-filter li.selected a { color: var(--rh-navy); font-weight: 600; }
+
+table { border-color: var(--rh-line); }
+thead th, tfoot td, thead th a, thead th a:visited { background: #fafbfc; color: var(--rh-muted); }
+thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; font-weight: 600; border-bottom: 1px solid var(--rh-line); }
+td, th { border-bottom-color: var(--rh-line); font-size: 14px; }
+#result_list tbody tr:hover td, #result_list tbody tr:hover th { background: #fafbfd; }
+.paginator { border-top: 0; color: var(--rh-muted); }
+
+/* form fields */
+input[type=text], input[type=password], input[type=email], input[type=url], input[type=number], input[type=tel],
+input[type=search], textarea, select, .vTextField {
+  border: 1px solid #cdd3dd; border-radius: 6px; padding: 6px 8px; font-size: 14px; font-family: inherit;
+}
+fieldset .form-row { border-bottom-color: var(--rh-line); padding: 12px 14px; }
+label, .aligned label { color: var(--rh-text); }
+.help, p.help, form p.help, div.help { color: var(--rh-muted); }
+
+/* buttons */
+.button, input[type=submit], input[type=button], .submit-row input, a.button {
+  border-radius: 6px; font-family: inherit; font-weight: 600;
+}
+.submit-row { padding: 12px 14px; margin: 16px 0; }
+.submit-row a.deletelink, .submit-row a.deletelink:visited { border-radius: 6px; }
+.object-tools a, .object-tools a:link, .object-tools a:visited { border-radius: 6px; text-transform: none; font-size: 13px; letter-spacing: 0; }
+
+/* messages */
+ul.messagelist li { border-radius: 8px; font-size: 14px; }
+
+/* ---- Add / Edit / Delete buttons on lists ---- */
+/* Django hides the button bar on an empty list, so only hide "Add X +" when the bar is there. */
 .change-list #content-main:has(.rh-actions) .object-tools { display: none; }
-/* "#changelist" keeps these ahead of Django's changelists.css, which loads after this file. */
-#changelist .actions.rh-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* "#changelist .actions" keeps these ahead of Django's changelists.css, which loads after this file. */
+#changelist .actions.rh-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: transparent; border: 0; padding: 4px 0 12px; }
 #changelist .actions.rh-actions .rh-btn {
-  margin: 0; padding: 0 18px; height: 30px; line-height: 28px; min-width: 70px; text-align: center;
-  font-size: 0.8125rem; font-weight: 600; border-radius: 6px; box-shadow: none; cursor: pointer;
-  background: var(--button-bg); color: var(--button-fg); border: 1px solid var(--button-bg);
+  margin: 0; padding: 0 18px; height: 32px; line-height: 30px; min-width: 70px; text-align: center;
+  font-size: 14px; font-weight: 600; border-radius: 6px; box-shadow: none; cursor: pointer;
+  background: #fff; color: var(--rh-navy); border: 1px solid var(--rh-navy);
 }
 #changelist .actions.rh-actions .rh-btn:hover, #changelist .actions.rh-actions .rh-btn:focus {
-  background: var(--button-hover-bg); border-color: var(--button-hover-bg); text-decoration: none;
+  background: #e8edf6; text-decoration: none;
 }
-#changelist .actions.rh-actions .rh-add { background: var(--default-button-bg); border-color: var(--default-button-bg); }
-#changelist .actions.rh-actions .rh-add:hover { background: var(--default-button-hover-bg); border-color: var(--default-button-hover-bg); }
-#changelist .actions.rh-actions .rh-danger { background: var(--delete-button-bg); border-color: var(--delete-button-bg); }
-#changelist .actions.rh-actions .rh-danger:hover { background: var(--delete-button-hover-bg); border-color: var(--delete-button-hover-bg); }
-#changelist .actions.rh-actions .action-counter { margin-left: 8px; }
+#changelist .actions.rh-actions .rh-add, #changelist .actions.rh-actions .rh-add:visited { background: var(--rh-navy); color: #fff; }
+#changelist .actions.rh-actions .rh-add:hover { background: var(--rh-navy-hover); color: #fff; }
+#changelist .actions.rh-actions .rh-danger { background: #fff; color: #b42318; border-color: #b42318; }
+#changelist .actions.rh-actions .rh-danger:hover { background: #fdecea; }
+#changelist .actions.rh-actions .action-counter { margin-left: 8px; color: var(--rh-muted); }
+
+/* ---- Edit data home: data list + recent changes side by side ---- */
+.dashboard #content { width: auto; margin-right: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 16px; align-items: start; }
+.dashboard #content > h1, .dashboard #content > .rh-back { grid-column: 1 / -1; }
+.dashboard #content > br.clear { display: none; }
+.dashboard #content-main, .dashboard #content-related { float: none; width: auto; margin: 0; }
+.dashboard .module table { width: 100%; }
+.dashboard .module table th a { font-weight: 600; }
+#content-related .module h2 { background: #fafbfc; color: var(--rh-text); font-size: 14px; }
+#content-related h3 { color: var(--rh-muted); }
+@media (max-width: 900px) { .dashboard #content { grid-template-columns: 1fr; } }

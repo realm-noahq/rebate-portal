@@ -1,28 +1,42 @@
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from io import BytesIO
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count
-from django.http import HttpResponse
-from django.shortcuts import render
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .models import CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateOverride, RebateGroup, RebateLine
+from .forms import AdhocChangeForm, RateChangeForm
+from .models import (AdhocChange, CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateOverride, RebateGroup,
+                     RebateLine)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
 
 
 # ---------------------------------------------------------------- helpers
-def _as_at(request):
-    raw = request.GET.get("as_at")
-    if raw:
+QUARTERS = [(1, "Jan"), (2, "Apr"), (3, "Jul"), (4, "Oct")]
+
+
+def _period(request):
+    """The Year + Quarter picked on the page (default: this quarter). Figures are as at the quarter's first day.
+
+    Older links that pass ?as_at=YYYY-MM-DD still work: they open the quarter that date falls in."""
+    y, q = current_quarter()
+    if request.GET.get("year") or request.GET.get("q"):
+        y, q = _quarter(request)
+    elif request.GET.get("as_at"):
         try:
-            return datetime.strptime(raw, "%Y-%m-%d").date()
+            y, q = current_quarter(datetime.strptime(request.GET["as_at"], "%Y-%m-%d").date())
         except ValueError:
             pass
-    return date.today()
+    return {"year": y, "q": q, "as_at": quarter_bounds(y, q)[0], "quarter": f"{y} Q{q}",
+            "years": range(2024, date.today().year + 2), "quarters": QUARTERS,
+            "period_qs": f"year={y}&q={q}"}
 
 
 def _quarter(request):
@@ -45,44 +59,82 @@ def _label(line):
     return line.managed_portfolio or line.dealer_group
 
 
-# ---------------------------------------------------------------- overview
-@login_required
-def overview(request):
-    as_at = _as_at(request)
+def _evaluate(as_at):
     book = RateBook()
-    results = book.evaluate_all(_lines(), as_at)
+    all_lines = list(_lines())
+    results = book.evaluate_all(all_lines, as_at)
     dup = {rid for rid, n in Counter(r.line.row_id for r in results).items() if n > 1}
     if dup:
         results = [book.evaluate(r.line, as_at, dup) for r in results]
+    return book, all_lines, results
 
-    by_platform = {p.id: {"platform": p, "total": 0, "active": 0, "removed": 0, "not_started": 0, "overrides": 0,
-                          "attention": 0} for p in Platform.objects.all()}
+
+def _platform_summary(results, funds):
+    """Line counts per platform, plus active lines per fund."""
+    rows = {p.id: {"platform": p, "total": 0, "active": 0, "removed": 0, "not_started": 0, "overrides": 0,
+                   "attention": 0, "by_fund": Counter()} for p in Platform.objects.all()}
     for r in results:
-        row = by_platform[r.line.platform_id]
+        row = rows[r.line.platform_id]
         row["total"] += 1
         row[{ACTIVE: "active", REMOVED: "removed", NOT_STARTED: "not_started"}[r.status]] += 1
         row["overrides"] += r.source == "Override"
         row["attention"] += r.check != "OK"
-    rows = list(by_platform.values())
+        if r.status == ACTIVE:
+            row["by_fund"][r.line.fund_id] += 1
+    rows = list(rows.values())
+    for row in rows:
+        row["fund_counts"] = [row["by_fund"][f.id] for f in funds]
     totals = {k: sum(r[k] for r in rows) for k in ("total", "active", "removed", "not_started", "overrides", "attention")}
+    totals["fund_counts"] = [sum(r["by_fund"][f.id] for r in rows) for f in funds]
+    return rows, totals
 
-    y, q = current_quarter(as_at)
-    qs, qe = quarter_bounds(y, q)
+
+# ---------------------------------------------------------------- overview
+@login_required
+def overview(request):
+    """High-level picture: headline numbers, data checks, open rate changes.
+
+    Pick a year and quarter; everything is worked out as at the first day of that quarter."""
+    period = _period(request)
+    as_at = period["as_at"]
+
+    if request.method == "POST" and request.POST.get("action") == "add_mapping":
+        ids = [int(x) for x in request.POST.getlist("line_id") if x.isdigit()]
+        lines = list(_lines().filter(id__in=ids))
+        added, skipped = add_mappings_for(lines)
+        if added:
+            messages.success(request, f"Added {len(added)} code mapping{'s' if len(added) != 1 else ''}: "
+                                      + "; ".join(added) + ".")
+        if skipped:
+            messages.warning(request, "Not added: " + "; ".join(skipped) + ".")
+        if not added and not skipped:
+            messages.info(request, "Nothing to add – those codes are already mapped.")
+        return redirect(reverse("master:overview") + f"?{period['period_qs']}#checks")
+
+    book, all_lines, results = _evaluate(as_at)
+    sections = _check_sections(results, all_lines)
+    issues = sum(len(s["rows"]) for s in sections if s["level"] in ("error", "warn"))
+
+    counts = Counter(r.status for r in results)
+    open_changes = RateChange.objects.exclude(status=RateChange.LOADED).select_related("fund", "group", "platform")
     upcoming = (RateCardEntry.objects.select_related("fund", "platform", "group")
-                .filter(effective_from__gte=qs).order_by("effective_from"))
-    open_changes = RateChange.objects.exclude(status=RateChange.CLOSED).select_related("fund", "group", "platform")
+                .filter(effective_from__gte=as_at).order_by("effective_from"))
 
     return render(request, "master/overview.html", {
-        "as_at": as_at, "rows": rows, "totals": totals, "upcoming": upcoming, "open_changes": open_changes,
-        "quarter": f"{y} Q{q}", "n_groups": RebateGroup.objects.count(), "n_funds": Fund.objects.count(),
-        "n_mappings": CodeMapping.objects.count(), "next_row_id": RebateLine.next_row_id(),
+        **period, "sections": sections, "issues": issues,
+        "active": counts[ACTIVE], "removed": counts[REMOVED], "not_started": counts[NOT_STARTED],
+        "overrides": sum(r.source == "Override" and r.status == ACTIVE for r in results),
+        "n_platforms": Platform.objects.count(), "n_groups": RebateGroup.objects.count(),
+        "n_funds": Fund.objects.count(), "n_mappings": CodeMapping.objects.count(),
+        "open_changes": open_changes, "upcoming": upcoming,
     })
 
 
 # ---------------------------------------------------------------- lines
 @login_required
 def lines(request):
-    as_at = _as_at(request)
+    period = _period(request)
+    as_at = period["as_at"]
     f = {k: request.GET.get(k, "") for k in ("platform", "fund", "group", "status", "check", "q")}
     if "status" not in request.GET:
         f["status"] = ACTIVE
@@ -108,10 +160,12 @@ def lines(request):
         results = [r for r in results if r.source == "Override"]
 
     if request.GET.get("format") == "xlsx":
-        return _xlsx_response(f"Rebate master as at {as_at:%Y-%m-%d}.xlsx", [("Master", *_master_sheet(results))])
+        return _xlsx_response(f"Rebate master {period['quarter']} (as at {as_at:%Y-%m-%d}).xlsx", [("Master", *_master_sheet(results))])
 
+    filtered = any(f[k] for k in ("platform", "fund", "group", "check", "q")) or f["status"] != ACTIVE         or (period["year"], period["q"]) != current_quarter()
     return render(request, "master/lines.html", {
-        "as_at": as_at, "results": results, "f": f, "platforms": Platform.objects.all(), "funds": Fund.objects.all(),
+        "filtered": filtered,
+        **period, "results": results, "f": f, "platforms": Platform.objects.all(), "funds": Fund.objects.all(),
         "groups": RebateGroup.objects.all(), "statuses": [ACTIVE, REMOVED, NOT_STARTED],
         "querystring": request.GET.urlencode(),
     })
@@ -136,29 +190,90 @@ def _f(d):
     return None if d is None else float(d)
 
 
-# ---------------------------------------------------------------- rates matrix
+# ---------------------------------------------------------------- rates
 @login_required
 def rates(request):
-    as_at = _as_at(request)
-    book = RateBook()
+    """Records by platform and fund, rate card changes (with the Add rate change pop-up), overrides,
+    and current rates by rebate group."""
+    period = _period(request)
+    as_at = period["as_at"]
+    rates_url = reverse("master:rates") + f"?{period['period_qs']}"
+    form, dialog_open, editing = RateChangeForm(), False, None
+    adhoc_initial = {"year": period["year"], "quarter": period["q"]}
+    adhoc_form, adhoc_open = AdhocChangeForm(initial=adhoc_initial), False
+
+    if request.method == "POST" and request.POST.get("form_kind") == "adhoc":
+        if request.POST.get("action") == "delete_adhoc":
+            ac = get_object_or_404(AdhocChange, pk=request.POST.get("adhoc_id"))
+            label, n = str(ac), ac.overrides.count()
+            ac.delete()
+            messages.success(request, f"Removed ad hoc change {label} ({n} line{'s' if n != 1 else ''}).")
+            return redirect(rates_url + "#overrides")
+        if request.POST.get("action") == "delete_override":
+            o = get_object_or_404(RateOverride, pk=request.POST.get("override_id"), adhoc__isnull=True)
+            label = str(o)
+            o.delete()
+            messages.success(request, f"Removed override {label}.")
+            return redirect(rates_url + "#overrides")
+        adhoc_form = AdhocChangeForm(request.POST)
+        if adhoc_form.is_valid():
+            ac = adhoc_form.save()
+            n = ac.overrides.count()
+            messages.success(request, f"Saved ad hoc change: {ac.group} {ac.fund.short_name or ac.fund.code} at "
+                                      f"{bps(ac.rate)} bps for {ac.period} on {n} line{'s' if n != 1 else ''}. "
+                                      f"The rate card is unchanged.")
+            return redirect(rates_url + "#overrides")
+        adhoc_open = True
+    elif request.method == "POST":
+        pk = request.POST.get("change_id") or None
+        editing = get_object_or_404(RateChange, pk=pk) if pk else None
+        if editing and editing.is_loaded:
+            messages.error(request, "That rate change is already loaded into the rate card, so it can't be changed. "
+                                    "Add a new rate change instead.")
+            return redirect(rates_url + "#changes")
+        if request.POST.get("action") == "delete" and editing:
+            label = str(editing)
+            editing.delete()
+            messages.success(request, f"Deleted rate change {label}.")
+            return redirect(rates_url + "#changes")
+        form = RateChangeForm(request.POST, request.FILES, instance=editing)
+        if form.is_valid():
+            rc = form.save()
+            msg = (f"Saved rate change: {rc.group} {rc.fund.short_name or rc.fund.code} → {bps(rc.new_rate)} bps "
+                   f"from {rc.effective_from:%d/%m/%Y} ({rc.get_status_display()}).")
+            if rc.is_loaded:
+                msg += " Added to the rate card."
+            messages.success(request, msg)
+            return redirect(rates_url + "#changes")
+        dialog_open = True
+    elif request.GET.get("change"):
+        dialog_open = True
+        if request.GET["change"] != "new":
+            editing = RateChange.objects.filter(pk=request.GET["change"]).exclude(status=RateChange.LOADED).first()
+            if editing:
+                form = RateChangeForm(instance=editing)
+
+    book, _, results = _evaluate(as_at)
     funds = list(Fund.objects.all())
+    platform_rows, platform_totals = _platform_summary(results, funds)
     platforms = {p.id: p for p in Platform.objects.all()}
-    entries = RateCardEntry.objects.select_related("group").order_by("effective_from")
+
+    entries = list(RateCardEntry.objects.select_related("fund", "group", "platform").order_by("effective_from"))
     keys = defaultdict(set)  # group -> {(fund_id, platform_id)}
     hist = Counter()
     for e in entries:
         keys[e.group].add((e.fund_id, e.platform_id))
         hist[(e.group_id, e.fund_id)] += 1
     active_lines = Counter()
-    for r in book.evaluate_all(_lines(), as_at):
+    for r in results:
         if r.status == ACTIVE and r.line.group_id:
             active_lines[(r.line.group_id, r.line.fund_id)] += 1
 
-    rows = []
+    group_rows = []
     for g in sorted(keys, key=lambda g: g.name.lower()):
         cells = []
         for fund in funds:
-            if (fund.id, None) not in keys[g] and not any(k[0] == fund.id for k in keys[g]):
+            if not any(k[0] == fund.id for k in keys[g]):
                 cells.append(None)
                 continue
             base = book.card_rate(fund.id, None, g.id, as_at)
@@ -170,74 +285,197 @@ def rates(request):
             cells.append({"rate": bps(base) if base is not None else "", "exceptions": exceptions,
                           "history": hist[(g.id, fund.id)], "lines": active_lines[(g.id, fund.id)],
                           "fund": fund, "group": g})
-        rows.append({"group": g, "cells": cells})
+        group_rows.append({"group": g, "cells": cells, "lines": sum(c["lines"] for c in cells if c)})
 
-    recent = (RateCardEntry.objects.select_related("fund", "platform", "group")
-              .exclude(reference="Opening rate").order_by("-effective_from")[:30])
-    overrides = RateOverride.objects.select_related("line", "line__platform", "line__fund").order_by("-effective_from")
-    return render(request, "master/rates.html", {"as_at": as_at, "funds": funds, "rows": rows, "recent": recent,
-                                                 "overrides": overrides})
+    # Rate card changes: changes still in progress first, then loaded entries (excluding opening rates)
+    pending = list(RateChange.objects.exclude(status=RateChange.LOADED).select_related("fund", "group", "platform"))
+    changes_by_entry = {rc.rate_card_entry_id: rc for rc in RateChange.objects.filter(rate_card_entry__isnull=False)}
+    change_rows = [{"kind": "pending", "date": rc.effective_from, "fund": rc.fund, "group": rc.group,
+                    "platform": rc.platform, "old": rc.old_rate, "new": rc.new_rate, "status": rc.get_status_display(),
+                    "status_code": rc.status, "change": rc, "file": rc.agreement_file, "reference": rc.notes}
+                   for rc in pending]
+    loaded = [e for e in entries if e.reference != "Opening rate"]
+    for e in sorted(loaded, key=lambda e: e.effective_from, reverse=True)[:40]:
+        rc = changes_by_entry.get(e.id)
+        change_rows.append({
+            "kind": "loaded", "date": e.effective_from, "fund": e.fund, "group": e.group, "platform": e.platform,
+            "old": book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1)),
+            "new": e.rate, "status": "Closed and loaded", "status_code": RateChange.LOADED, "change": rc,
+            "file": rc.agreement_file if rc else None, "reference": e.reference})
+
+    adhoc_changes = (AdhocChange.objects.select_related("fund", "group", "platform")
+                     .annotate(n_lines=Count("overrides")))
+    overrides = (RateOverride.objects.filter(adhoc__isnull=True)
+                 .select_related("line", "line__platform", "line__fund").order_by("-effective_from"))
+    return render(request, "master/rates.html", {
+        "adhoc_form": adhoc_form, "adhoc_open": adhoc_open, "adhoc_changes": adhoc_changes,
+        "adhoc_selected": [int(x) for x in request.POST.getlist("lines") if x.isdigit()] if adhoc_open else [],
+        **period, "funds": funds, "platform_rows": platform_rows, "platform_totals": platform_totals,
+        "group_rows": group_rows, "change_rows": change_rows, "overrides": overrides,
+        "form": form, "dialog_open": dialog_open, "editing": editing,
+        "rc_options": _rate_change_options(),
+        "rc_pending": {rc.pk: {"fund": rc.fund_id, "group": rc.group_id, "platform": rc.platform_id or "",
+                               "effective_from": rc.effective_from.isoformat(), "new_rate_bps": bps(rc.new_rate),
+                               "status": rc.status, "notes": rc.notes, "file": rc.agreement_name}
+                       for rc in pending},
+    })
 
 
-# ---------------------------------------------------------------- data checks
+def _rate_change_options():
+    """For the pop-up: which groups go with each fund, and which platforms with each fund + group."""
+    tree = defaultdict(lambda: defaultdict(set))
+    for fund_id, group_id, platform_id in (RebateLine.objects.exclude(group__isnull=True)
+                                           .values_list("fund_id", "group_id", "platform_id")):
+        tree[fund_id][group_id].add(platform_id)
+    for fund_id, group_id, platform_id in RateCardEntry.objects.values_list("fund_id", "group_id", "platform_id"):
+        platforms_for_group = tree[fund_id][group_id]  # lists the group even when it has no lines
+        if platform_id:
+            platforms_for_group.add(platform_id)
+    return {f: {g: sorted(p) for g, p in groups.items()} for f, groups in tree.items()}
+
+
 @login_required
-def checks(request):
-    as_at = _as_at(request)
+def adhoc_lines(request):
+    """JSON for the ad hoc pop-up: lines for the fund + group (+ platform) that are live in the chosen quarter."""
+    try:
+        fund_id, group_id = int(request.GET["fund"]), int(request.GET["group"])
+        platform_id = int(request.GET["platform"]) if request.GET.get("platform") else None
+        year, q = int(request.GET["year"]), int(request.GET["quarter"])
+        start, end = quarter_bounds(year, q)
+    except (KeyError, ValueError):
+        return JsonResponse({"lines": []})
+    qs = _lines().filter(fund_id=fund_id, group_id=group_id)
+    if platform_id:
+        qs = qs.filter(platform_id=platform_id)
     book = RateBook()
-    all_lines = list(_lines())
-    results = book.evaluate_all(all_lines, as_at)
+    taken = set(RateOverride.objects.filter(line__in=qs, effective_from=start).values_list("line_id", flat=True))
+    out = []
+    for line in qs:
+        if not book.segments(line, start, end):
+            continue
+        out.append({"id": line.id, "row_id": line.row_id, "platform": line.platform.name, "label": _label(line),
+                    "rate_bps": bps(book.rate_on(line, start)), "taken": line.id in taken})
+    return JsonResponse({"lines": out, "period": f"{start:%d/%m/%Y} – {end:%d/%m/%Y}"})
+
+
+@login_required
+def current_rate(request):
+    """JSON for the pop-up: the rate in force the day before the change date (today if no date)."""
+    try:
+        fund_id = int(request.GET["fund"])
+        group_id = int(request.GET["group"])
+        platform_id = int(request.GET["platform"]) if request.GET.get("platform") else None
+        eff = datetime.strptime(request.GET["date"], "%Y-%m-%d").date() if request.GET.get("date") else None
+    except (KeyError, ValueError):
+        return JsonResponse({"rate_bps": None, "label": ""})
+    on = eff - timedelta(days=1) if eff else date.today()
+    book = RateBook()
+    specific = book.card.get((fund_id, platform_id, group_id)) if platform_id else None
+    rate = book.card_rate(fund_id, platform_id, group_id, on)
+    if rate is None:
+        return JsonResponse({"rate_bps": None, "label": "No current rate"})
+    which = "platform rate" if (specific and specific.at(on)[0]) else "all-platforms rate"
+    return JsonResponse({"rate_bps": bps(rate), "label": f"{bps(rate)} bps ({which} on {on:%d/%m/%Y})"})
+
+
+# ---------------------------------------------------------------- data checks (shown on the overview)
+def mapping_code(line):
+    """The code a platform's data file uses for this line.
+
+    Netwealth lines carry "DEALER-APIR" (e.g. ALLINV-OMF3725AU) but the data is matched on the dealer code before
+    the dash, as the tracker does. Other platforms (HUB24) use the portfolio code as it is."""
+    if line.platform.name == "Netwealth" and "-" in line.portfolio_code:
+        return line.portfolio_code.split("-")[0]
+    return line.portfolio_code
+
+
+def add_mappings_for(lines):
+    """Create the missing code-table entries for these lines. Returns (added, skipped messages)."""
+    added, skipped = [], []
+    for line in lines:
+        if not (line.group_id and line.portfolio_code):
+            skipped.append(f"{line.row_id} has no group or portfolio code")
+            continue
+        code = mapping_code(line)
+        existing = CodeMapping.objects.filter(platform=line.platform, code=code).select_related("group").first()
+        if existing:
+            if existing.group_id != line.group_id:
+                skipped.append(f"{line.platform.name} {code} is already mapped to {existing.group}")
+            continue
+        same_code = RebateLine.objects.filter(platform=line.platform, portfolio_code=line.portfolio_code).count()
+        m = CodeMapping(platform=line.platform, code=code, group=line.group,
+                        line=line if (code == line.portfolio_code and same_code == 1) else None,
+                        description=_label(line)[:255], note=f"Added from data checks (line {line.row_id})")
+        m._change_reason = "Added from Overview data checks"
+        m.save()
+        added.append(f"{line.platform.name} {code} → {line.group}")
+    return added, skipped
+
+
+def _check_sections(results, all_lines):
     sections = []
 
+    def add(title, help_text, head, rows, level, action=None):
+        sections.append({"title": title, "help": help_text, "head": head, "rows": rows, "level": level,
+                         "action": action})
+
     bad = [r for r in results if r.check != "OK" and r.status == ACTIVE]
-    sections.append(("Active lines that need attention", "Same checks as v6's Data Check column.",
-                     ["Row ID", "Platform", "Fund", "Group", "Portfolio / client", "Problem"],
-                     [[r.line.row_id, r.line.platform.name, r.line.fund.code, r.line.group or "–", _label(r.line),
-                       r.check] for r in bad], "error"))
+    add("Active lines that need attention", "Same checks as v6's Data Check column.",
+        ["Row ID", "Platform", "Fund", "Group", "Portfolio / client", "Problem"],
+        [[r.line.row_id, r.line.platform.name, r.line.fund.code, r.line.group or "–", _label(r.line), r.check]
+         for r in bad], "error")
 
     dups = (RateCardEntry.objects.values("fund__code", "group__name", "platform__name", "effective_from")
             .annotate(n=Count("id")).filter(n__gt=1))
-    sections.append(("Duplicate rate card entries", "Two rates for the same fund, group, platform and date.",
-                     ["Fund", "Group", "Platform", "Effective from", "Count"],
-                     [[d["fund__code"], d["group__name"], d["platform__name"] or "All", d["effective_from"], d["n"]]
-                      for d in dups], "error"))
-
-    no_start = [l for l in all_lines if not l.start_date]
-    sections.append(("Lines with no start date", "v6 treats these as active from the beginning of time.",
-                     ["Row ID", "Platform", "Fund", "Group", "Portfolio / client"],
-                     [[l.row_id, l.platform.name, l.fund.code, l.group or "–", _label(l)] for l in no_start], "info"))
+    add("Duplicate rate card entries", "Two rates for the same fund, group, platform and date.",
+        ["Fund", "Group", "Platform", "Effective from", "Count"],
+        [[d["fund__code"], d["group__name"], d["platform__name"] or "All", d["effective_from"], d["n"]]
+         for d in dups], "error")
 
     # Hub24 / Netwealth codes: master lines vs the code tables imported from the tracker
     mapped = defaultdict(dict)
     for m in CodeMapping.objects.select_related("platform", "group"):
         mapped[m.platform_id][m.code] = m
-    missing_map, wrong_group = [], []
+    missing_map, missing_ids, wrong_group = [], [], []
     for r in results:
         l = r.line
         if r.status != ACTIVE or not l.portfolio_code or l.platform_id not in mapped:
             continue
-        # Netwealth codes are "DEALER-APIR"; the tracker looks up the dealer part (before the dash).
-        m = mapped[l.platform_id].get(l.portfolio_code) or mapped[l.platform_id].get(l.portfolio_code.split("-")[0])
+        m = mapped[l.platform_id].get(l.portfolio_code) or mapped[l.platform_id].get(mapping_code(l))
         if m is None:
-            missing_map.append([l.row_id, l.platform.name, l.portfolio_code, _label(l), l.group or "–"])
+            will_add = f"{mapping_code(l)} → {l.group}" if l.group_id else "– (line has no group)"
+            missing_map.append([l.row_id, l.platform.name, l.portfolio_code, _label(l), l.group or "–", will_add])
+            missing_ids.append(l.id if l.group_id else None)
         elif m.group_id != l.group_id:
             wrong_group.append([l.row_id, l.platform.name, l.portfolio_code, _label(l), l.group or "–", m.group])
-    sections.append(("Portfolio codes with no code mapping",
-                     "Active master lines whose portfolio code is not in that platform's code table, so platform "
-                     "data for them would not be matched to a group.",
-                     ["Row ID", "Platform", "Code", "Portfolio", "Master group"], missing_map, "warn"))
-    sections.append(("Code mapping disagrees with master group", "",
-                     ["Row ID", "Platform", "Code", "Portfolio", "Master group", "Mapping group"], wrong_group, "error"))
+    add("Code mapping disagrees with master group", "",
+        ["Row ID", "Platform", "Code", "Portfolio", "Master group", "Mapping group"], wrong_group, "error")
+    add("Portfolio codes with no code mapping",
+        "Active master lines whose portfolio code is not in that platform's code table, so platform data for them "
+        "would not be matched to a group. Add mapping creates the code-table entry from the line's own group.",
+        ["Row ID", "Platform", "Code", "Portfolio", "Master group", "Will add"], missing_map, "warn",
+        action={"kind": "add_mapping", "label": "Add mapping", "all_label": "Add all", "ids": missing_ids})
 
     used = {(l.group_id, l.fund_id) for l in all_lines}
     unused = [e for e in RateCardEntry.objects.select_related("fund", "group", "platform")
               if (e.group_id, e.fund_id) not in used]
-    sections.append(("Rate card entries with no lines", "Rates set up for a fund and group that has no master line "
-                     "(e.g. a rebate on the tracker that is missing from the master).",
-                     ["Fund", "Group", "Platform", "Effective from", "Rate (bps)", "Reference"],
-                     [[e.fund.code, e.group, e.platform or "All", e.effective_from, bps(e.rate), e.reference]
-                      for e in unused], "warn"))
+    add("Rate card entries with no lines", "Rates set up for a fund and group that has no master line "
+        "(e.g. a rebate on the tracker that is missing from the master).",
+        ["Fund", "Group", "Platform", "Effective from", "Rate (bps)", "Reference"],
+        [[e.fund.code, e.group, e.platform or "All", e.effective_from, bps(e.rate), e.reference] for e in unused],
+        "warn")
 
-    return render(request, "master/checks.html", {"as_at": as_at, "sections": sections})
+    no_start = [l for l in all_lines if not l.start_date]
+    add("Lines with no start date", "For information: v6 treats these as active from the beginning of time.",
+        ["Row ID", "Platform", "Fund", "Group", "Portfolio / client"],
+        [[l.row_id, l.platform.name, l.fund.code, l.group or "–", _label(l)] for l in no_start], "info")
+    return sections
+
+
+@login_required
+def checks(request):
+    """Data checks now live on the overview; keep the old address working."""
+    return redirect(reverse("master:overview") + f"?{_period(request)['period_qs']}#checks")
 
 
 # ---------------------------------------------------------------- quarter set-up / export
@@ -275,7 +513,8 @@ def _quarter_rows(year, q):
 
 @login_required
 def quarter(request):
-    year, q = _quarter(request)
+    period = _period(request)
+    year, q = period["year"], period["q"]
     start, end, rows = _quarter_rows(year, q)
     if request.GET.get("format") == "xlsx":
         head = ["Fund", "APIR code", "Rebate Period", "Platform", "Group", "Rebate rate (%)", "Status",
@@ -288,8 +527,7 @@ def quarter(request):
         return _xlsx_response(f"Rebate tracker lines {year} Q{q}.xlsx",
                               [("Dashboard", head, data), ("Master lines", lines_head, lines_rows)],
                               percent_cols={"Dashboard": [6]}, rate_cols={"Master lines": [15, 16, 17]})
-    return render(request, "master/quarter.html", {"year": year, "q": q, "start": start, "end": end, "rows": rows,
-                                                   "years": range(2024, date.today().year + 2),
+    return render(request, "master/quarter.html", {**period, "start": start, "end": end, "rows": rows,
                                                    "n_notes": sum(1 for r in rows if r["note"])})
 
 

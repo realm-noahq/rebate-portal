@@ -14,7 +14,7 @@ import openpyxl
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from master.models import (CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateChangeNotice, RateOverride,
+from master.models import (CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateOverride,
                            RebateGroup, RebateLine)
 from master.rates import RateBook
 
@@ -94,7 +94,7 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             if replace:
-                for m in (RateChangeNotice, RateChange, CodeMapping, RateOverride, RateCardEntry, RebateLine,
+                for m in (RateChange, CodeMapping, RateOverride, RateCardEntry, RebateLine,
                           RebateGroup, Platform, Fund):
                     m.objects.all().delete()
             self.groups = {}

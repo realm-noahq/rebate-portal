@@ -7,13 +7,15 @@ The model mirrors the v6 master workbook:
   Overrides    -> RateOverride    (effective-dated, per line)
 and adds what the workbook could not hold well:
   CodeMapping  -> platform codes (Hub24 MP codes, Netwealth dealer codes, ...) -> group
-  RateChange   -> register of agreed rate changes and their roll-out per platform
+  RateChange   -> rate changes from proposal to loaded (adds the rate card entry when loaded)
 
 Rates are stored as decimals (0.0004 = 4 bps = 0.04% p.a.).
 """
 from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils.text import slugify
 from simple_history.models import HistoricalRecords
 
 RATE = dict(max_digits=10, decimal_places=7)
@@ -157,14 +159,48 @@ class RateCardEntry(models.Model):
                                   "Use a different effective date.")
 
 
+class AdhocChange(models.Model):
+    """A temporary rate for chosen lines for one quarter only.
+
+    It is stored as one RateOverride per line, running from the first to the last day of the quarter.
+    The rate card and the lines themselves are not changed; after the quarter the usual rate applies again.
+    """
+
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="adhoc_changes")
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="adhoc_changes")
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, null=True, blank=True, related_name="adhoc_changes")
+    year = models.PositiveIntegerField()
+    quarter = models.PositiveSmallIntegerField(choices=[(1, "Q1"), (2, "Q2"), (3, "Q3"), (4, "Q4")])
+    rate = models.DecimalField(**RATE)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-year", "-quarter", "fund__code"]
+
+    def __str__(self):
+        return f"{self.year} Q{self.quarter} · {self.fund.code} · {self.group} · {self.platform or 'All platforms'}"
+
+    @property
+    def period(self):
+        return f"{self.year} Q{self.quarter}"
+
+
 class RateOverride(models.Model):
-    """One-off rate for a single line. Leave the rate blank to end an override."""
+    """A rate for a single line that replaces the rate card rate.
+
+    Runs from effective_from until end_date (inclusive) if one is set, otherwise until a later override replaces it.
+    A blank rate ends an earlier open-ended override. Ad hoc changes create these with an end date.
+    """
 
     line = models.ForeignKey(RebateLine, on_delete=models.PROTECT, related_name="overrides")
     effective_from = models.DateField()
+    end_date = models.DateField(null=True, blank=True, help_text="Last day the override applies. Blank = until replaced.")
     rate = models.DecimalField(null=True, blank=True, help_text="Leave blank to end the override.", **RATE)
     reference = models.CharField("Reference / approval", max_length=255, blank=True)
     note = models.TextField(blank=True)
+    adhoc = models.ForeignKey(AdhocChange, on_delete=models.CASCADE, null=True, blank=True, related_name="overrides")
     history = HistoricalRecords()
 
     class Meta:
@@ -194,33 +230,43 @@ class CodeMapping(models.Model):
         return f"{self.platform.name}: {self.code} → {self.group}"
 
 
+def agreement_upload_path(instance, filename):
+    """data/uploads/agreements/<year>/<fund>_<group>_<original name>"""
+    year = instance.effective_from.year if instance.effective_from else "undated"
+    return f"agreements/{year}/{instance.fund.code}_{slugify(instance.group.name)}_{filename}"
+
+
 class RateChange(models.Model):
-    """An agreed (or proposed) rate change and where it is up to."""
+    """A rate change from proposal to being loaded into the rate card.
+
+    Proposed -> Agreement executed -> Closed and loaded. When it reaches "Closed and loaded" the app adds the
+    matching rate card entry, so calculations pick up the new rate from the effective date.
+    """
 
     PROPOSED = "proposed"
-    AGREED = "agreed"
     EXECUTED = "executed"
     LOADED = "loaded"
-    CLOSED = "closed"
     STATUS_CHOICES = [
         (PROPOSED, "Proposed"),
-        (AGREED, "Agreed"),
         (EXECUTED, "Agreement executed"),
-        (LOADED, "Loaded in rate card"),
-        (CLOSED, "Closed – all platforms confirmed"),
+        (LOADED, "Closed and loaded"),
     ]
 
     fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="rate_changes")
     group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="rate_changes")
     platform = models.ForeignKey(Platform, on_delete=models.PROTECT, null=True, blank=True,
                                  related_name="rate_changes", help_text="Leave blank if it applies on all platforms.")
-    old_rate = models.DecimalField(null=True, blank=True, **RATE)
+    old_rate = models.DecimalField(null=True, blank=True, help_text="Filled in by the app: the rate in force the day "
+                                   "before the change.", **RATE)
     new_rate = models.DecimalField(**RATE)
     effective_from = models.DateField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PROPOSED)
-    agreement_reference = models.CharField(max_length=255, blank=True, help_text="Agreement / amendment file name or link.")
+    agreement_file = models.FileField(upload_to=agreement_upload_path, blank=True, max_length=255,
+                                      validators=[FileExtensionValidator(
+                                          ["pdf", "doc", "docx", "msg", "eml", "xls", "xlsx", "png", "jpg", "jpeg"])])
     rate_card_entry = models.ForeignKey(RateCardEntry, on_delete=models.SET_NULL, null=True, blank=True,
-                                        related_name="rate_changes")
+                                        related_name="rate_changes", editable=False,
+                                        help_text="Set by the app when the change is loaded.")
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -232,35 +278,15 @@ class RateChange(models.Model):
     def __str__(self):
         return f"{self.fund.code} · {self.group} · {self.platform or 'All'} → {self.new_rate} from {self.effective_from}"
 
+    @property
+    def is_loaded(self):
+        return self.status == self.LOADED
 
-class RateChangeNotice(models.Model):
-    """Roll-out of a rate change to one platform."""
-
-    NOT_NOTIFIED = "not_notified"
-    NOTIFIED = "notified"
-    CONFIRMED = "confirmed"
-    SEEN = "seen"
-    NA = "na"
-    STATUS_CHOICES = [
-        (NOT_NOTIFIED, "Not notified"),
-        (NOTIFIED, "Platform notified"),
-        (CONFIRMED, "Platform confirmed"),
-        (SEEN, "New rate seen in platform data"),
-        (NA, "Not applicable"),
-    ]
-
-    rate_change = models.ForeignKey(RateChange, on_delete=models.CASCADE, related_name="notices")
-    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="rate_change_notices")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=NOT_NOTIFIED)
-    notified_on = models.DateField(null=True, blank=True)
-    confirmed_on = models.DateField(null=True, blank=True)
-    first_seen_period = models.CharField(max_length=20, blank=True, help_text="e.g. 2026 Q4")
-    notes = models.TextField(blank=True)
-    history = HistoricalRecords()
-
-    class Meta:
-        ordering = ["platform__sort_order", "platform__name"]
-        constraints = [models.UniqueConstraint(fields=["rate_change", "platform"], name="uniq_notice_platform")]
-
-    def __str__(self):
-        return f"{self.platform.name}: {self.get_status_display()}"
+    @property
+    def agreement_name(self):
+        """The uploaded file's own name (without the folder and the fund/group prefix added when saving)."""
+        if not self.agreement_file:
+            return ""
+        name = self.agreement_file.name.rsplit("/", 1)[-1]
+        prefix = f"{self.fund.code}_{slugify(self.group.name)}_"
+        return name[len(prefix):] if name.startswith(prefix) else name

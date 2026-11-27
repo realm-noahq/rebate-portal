@@ -1,24 +1,27 @@
 {% extends "admin/base.html" %}
 {% load static rebate %}
-{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | Rebate Hub{% endblock %}
+{% block title %}{% if subtitle %}{{ subtitle }} · {% endif %}{{ title }} · Rebate Hub{% endblock %}
+
+{# Light theme only, like the rest of the app (drops the admin's dark mode and theme switcher). #}
+{% block dark-mode-vars %}{% endblock %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'master/admin-extra.css' %}">{% endblock %}
 
-{% block branding %}
-<div id="site-name"><a href="{% url 'master:overview' %}">Rebate Hub</a></div>
+{# Same top bar as the other tabs. #}
+{% block header %}
+<header class="rh-top">
+  <div class="rh-wrap">
+    <a class="rh-brand" href="{% url 'master:overview' %}">Rebate Hub</a>
+    <nav class="rh-nav">
+      <a href="{% url 'master:overview' %}">Overview</a>
+      <a href="{% url 'master:lines' %}">Master lines</a>
+      <a href="{% url 'master:rates' %}">Rates</a>
+      <a href="{% url 'master:quarter' %}">Quarter set-up</a>
+      <a href="{% url 'admin:index' %}" class="on">Edit data</a>
+    </nav>
+  </div>
+</header>
 {% endblock %}
 
-{% block usertools %}{% endblock %}
-
-{% block nav-global %}
-<nav class="rh-nav">
-  <a href="{% url 'master:overview' %}">Overview</a>
-  <a href="{% url 'master:lines' %}">Master lines</a>
-  <a href="{% url 'master:rates' %}">Rates</a>
-  <a href="{% url 'master:checks' %}">Data checks</a>
-  <a href="{% url 'master:quarter' %}">Quarter set-up</a>
-  <a href="{% url 'admin:index' %}" class="on">Edit data</a>
-  {% include "admin/color_theme_toggle.html" %}
-</nav>
-{% endblock %}
-
+{# The Back button replaces the breadcrumb trail. #}
+{% block nav-breadcrumbs %}{% endblock %}
 {% block pretitle %}{% back_link %}{% endblock %}

@@ -57,14 +57,45 @@ class _Timeline:
         return [(d, v) for d, v in zip(self.dates, self.values) if start < d <= end]
 
 
+class _OverrideTimeline:
+    """Overrides for one line. Each runs from its start date to its end date (inclusive) if it has one,
+    otherwise until a later override replaces it. The latest-starting override in force wins."""
+
+    def __init__(self):
+        self.items = []  # (start, end|None, rate|None), sorted by start
+
+    def add(self, start, end, rate):
+        self.items.append((start, end, rate))
+        self.items.sort(key=lambda x: x[0])
+
+    def at(self, d):
+        rate = None
+        for start, end, r in self.items:
+            if start > d:
+                break
+            if end is None or d <= end:
+                rate = r
+        return rate
+
+    def cuts(self, start, end):
+        """Dates within (start, end] where the override picture can change."""
+        out = set()
+        for s, e, _ in self.items:
+            if start < s <= end:
+                out.add(s)
+            if e is not None and start < e + timedelta(days=1) <= end:
+                out.add(e + timedelta(days=1))
+        return out
+
+
 class RateBook:
     def __init__(self):
         self.card = defaultdict(_Timeline)       # (fund_id, platform_id|None, group_id) -> timeline
-        self.override = defaultdict(_Timeline)   # line_id -> timeline
+        self.override = defaultdict(_OverrideTimeline)   # line_id -> overrides
         for e in RateCardEntry.objects.all().only("fund_id", "platform_id", "group_id", "effective_from", "rate"):
             self.card[(e.fund_id, e.platform_id, e.group_id)].add(e.effective_from, e.rate)
-        for o in RateOverride.objects.all().only("line_id", "effective_from", "rate"):
-            self.override[o.line_id].add(o.effective_from, o.rate)
+        for o in RateOverride.objects.all().only("line_id", "effective_from", "end_date", "rate"):
+            self.override[o.line_id].add(o.effective_from, o.end_date, o.rate)
 
     # -- single-date lookups ------------------------------------------------
     def card_rate(self, fund_id, platform_id, group_id, on):
@@ -84,10 +115,7 @@ class RateBook:
 
     def override_rate(self, line_id, on):
         tl = self.override.get(line_id)
-        if not tl:
-            return None
-        _, v = tl.at(on)
-        return v
+        return tl.at(on) if tl else None
 
     def rate_on(self, line, on):
         ov = self.override_rate(line.id, on)
@@ -138,7 +166,7 @@ class RateBook:
                 cuts.update(d for d, _ in tl.changes_between(live_from, live_to))
         tl = self.override.get(line.id)
         if tl:
-            cuts.update(d for d, _ in tl.changes_between(live_from, live_to))
+            cuts.update(tl.cuts(live_from, live_to))
         points = [live_from] + sorted(cuts)
         segs = []
         for i, p in enumerate(points):

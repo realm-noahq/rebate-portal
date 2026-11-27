@@ -1,60 +1,354 @@
 {% extends "master/base.html" %}{% load rebate %}
 {% block title %}Rates{% endblock %}
 {% block content %}
-<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+<div class="page-head">
   <div>
-    <h1>Rate card</h1>
-    <p class="sub" style="margin:0">Rate in bps for each rebate group and fund, as at {{ as_at|date:"j M Y" }}. Orange = a different rate on a specific platform.</p>
+    <h1>Rates</h1>
+    <p class="sub">Lines by platform and fund, rate changes and overrides, {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
   </div>
-  <form class="filters" style="margin:0 0 0 auto">
-    <label>As at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
-    <button class="btn ghost">Show</button>
-    <a class="btn" href="{% url 'admin:master_ratecardentry_add' %}?next={{ request.get_full_path|urlencode }}">Add rate</a>
+  <form class="filters">
+    {% include "master/_period.html" %}
+    <button class="btn ghost icon" title="Refresh" aria-label="Refresh">&#x21bb;</button>
   </form>
 </div>
 
 <div class="panel">
-<div class="scroll">
-<table class="matrix">
-  <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}</tr></thead>
-  <tbody>
-  {% for row in rows %}
-    <tr>
-      <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
-      {% for c in row.cells %}
-        <td>{% if c %}
-          <a class="rate" href="{% url 'admin:master_ratecardentry_changelist' %}?group__id__exact={{ c.group.pk }}&fund__id__exact={{ c.fund.pk }}">{{ c.rate|default:"–" }}</a>
-          {% for p, r in c.exceptions %}<div class="exc">{{ p }}: {{ r }}</div>{% endfor %}
-          <div class="meta">{{ c.lines }} active line{{ c.lines|pluralize }}{% if c.history > 1 %} · {{ c.history }} entries{% endif %}</div>
-        {% endif %}</td>
-      {% endfor %}
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
+  <h2>By platform</h2>
+  <p class="sub">Fund columns count active lines. Click a platform or a count to see its lines.</p>
+  <div class="scroll-x">
+  <table>
+    <thead><tr>
+      <th>Platform</th>
+      {% for f in funds %}<th class="num" title="{{ f.name }}">{{ f.short_name|default:f.code }}</th>{% endfor %}
+      <th class="num sep">Active</th><th class="num">Removed</th><th class="num">Not started</th><th class="num">Total</th>
+      <th class="num">Overrides</th><th class="num">Attention</th></tr></thead>
+    <tbody>
+    {% for r in platform_rows %}
+      <tr>
+        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&{{ period_qs }}"><b>{{ r.platform }}</b></a>
+          <div class="cell-sub">{{ r.platform.get_data_source_display }}{% if r.platform.calc_method %} · {{ r.platform.calc_method }}{% endif %}</div></td>
+        {% for n in r.fund_counts %}{% with f=funds|index:forloop.counter0 %}
+          <td class="num">{% if n %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ f.id }}&{{ period_qs }}">{{ n }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        {% endwith %}{% endfor %}
+        <td class="num sep"><b>{{ r.active }}</b></td><td class="num">{{ r.removed }}</td><td class="num">{{ r.not_started }}</td>
+        <td class="num">{{ r.total }}</td><td class="num">{{ r.overrides|default:"–" }}</td>
+        <td class="num">{% if r.attention %}<span class="pill err">{{ r.attention }}</span>{% else %}–{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr>
+      <td><b>Total</b></td>
+      {% for n in platform_totals.fund_counts %}<td class="num"><b>{{ n }}</b></td>{% endfor %}
+      <td class="num sep"><b>{{ platform_totals.active }}</b></td><td class="num"><b>{{ platform_totals.removed }}</b></td>
+      <td class="num"><b>{{ platform_totals.not_started }}</b></td><td class="num"><b>{{ platform_totals.total }}</b></td>
+      <td class="num"><b>{{ platform_totals.overrides }}</b></td><td class="num"><b>{{ platform_totals.attention }}</b></td>
+    </tr></tfoot>
+  </table>
+  </div>
 </div>
 
-<div class="grid two">
-  <div class="panel">
-    <h2>Rate changes on the card (excluding opening rates)</h2>
-    <table>
-      <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th><th>Reference</th></tr></thead>
-      <tbody>{% for e in recent %}
-        <tr><td>{{ e.effective_from|date:"d/m/Y" }}</td><td>{{ e.fund.short_name|default:e.fund.code }}</td><td>{{ e.group }}</td>
-          <td>{{ e.platform|default:"All" }}</td><td class="num">{{ e.rate|bps }}</td><td class="muted">{{ e.reference }}</td></tr>
-      {% empty %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody>
-    </table>
+<div class="panel" id="changes">
+  <div class="panel-head">
+    <h2>Rate card changes</h2>
+    <div class="head-actions">
+      <button type="button" class="btn ghost" data-open-adhoc title="A different rate for chosen lines for one quarter only">+ Ad hoc change</button>
+      <button type="button" class="btn" data-open-change="new">+ Add rate change</button>
+    </div>
   </div>
-  <div class="panel">
-    <h2>Overrides (single lines)</h2>
-    <table>
-      <thead><tr><th>Line</th><th>From</th><th class="num">bps</th><th>Reference</th></tr></thead>
-      <tbody>{% for o in overrides %}
-        <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ o.line }}</a></td><td>{{ o.effective_from|date:"d/m/Y" }}</td>
-          <td class="num">{% if o.rate is None %}ends{% else %}{{ o.rate|bps }}{% endif %}</td><td class="muted">{{ o.reference }}</td></tr>
-      {% empty %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</tbody>
-    </table>
+  <p class="sub">Permanent rate changes. Changes in progress are at the top – click one to update its status. When a change is <b>Closed and loaded</b>
+    it is added to the rate card and used in all calculations from its effective date. Opening rates aren't listed.</p>
+  <div class="scroll" style="max-height:480px">
+  <table>
+    <thead><tr><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">Old bps</th><th class="num">New bps</th>
+      <th>Status</th><th>Agreement</th><th>Reference / notes</th></tr></thead>
+    <tbody>{% for r in change_rows %}
+      <tr class="{% if r.kind == 'pending' %}row-pending clickable" data-open-change="{{ r.change.pk }}" title="Click to update{% endif %}">
+        <td>{{ r.date|date:"d/m/Y" }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td>{{ r.group }}</td>
+        <td>{{ r.platform|default:"All" }}</td>
+        <td class="num muted">{{ r.old|bps|default:"–" }}</td><td class="num"><b>{{ r.new|bps }}</b></td>
+        <td><span class="pill {% if r.status_code == 'loaded' %}ok{% elif r.status_code == 'executed' %}info{% else %}warn{% endif %}">{{ r.status }}</span></td>
+        <td>{% if r.file %}<a href="{{ r.file.url }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#128206; {{ r.change.agreement_name|truncatechars:40 }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        <td class="muted">{{ r.reference|truncatechars:70 }}</td>
+      </tr>
+    {% empty %}<tr><td colspan="9" class="muted">None yet.</td></tr>{% endfor %}</tbody>
+  </table>
   </div>
 </div>
+
+<div class="panel" id="overrides">
+  <div class="panel-head">
+    <h2>Ad hoc changes</h2>
+    <button type="button" class="btn ghost" data-open-adhoc>+ Ad hoc change</button>
+  </div>
+  <p class="sub">A different rate for chosen lines for <b>one quarter only</b>. The rate card and the lines aren't changed, and the usual rate applies again after the quarter.</p>
+  <table>
+    <thead><tr><th>Quarter</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">bps</th><th class="num">Lines</th><th>Reason</th><th></th></tr></thead>
+    <tbody>{% for a in adhoc_changes %}
+      <tr>
+        <td><b>{{ a.period }}</b></td><td>{{ a.fund.short_name|default:a.fund.code }}</td><td>{{ a.group }}</td>
+        <td>{{ a.platform|default:"All" }}</td><td class="num"><b>{{ a.rate|bps }}</b></td>
+        <td class="num"><a href="{% url 'master:lines' %}?fund={{ a.fund_id }}&group={{ a.group_id }}{% if a.platform_id %}&platform={{ a.platform_id }}{% endif %}&check=override&year={{ a.year }}&q={{ a.quarter }}">{{ a.n_lines }}</a></td>
+        <td class="muted">{{ a.reason|truncatechars:80 }}</td>
+        <td class="num"><form method="post" action="{{ request.get_full_path }}" onsubmit="return confirm('Remove this ad hoc change? The lines go back to their usual rate for {{ a.period }}.')">{% csrf_token %}
+          <input type="hidden" name="form_kind" value="adhoc"><input type="hidden" name="adhoc_id" value="{{ a.pk }}">
+          <button class="btn danger-ghost small" name="action" value="delete_adhoc">Remove</button></form></td>
+      </tr>
+    {% empty %}<tr><td colspan="8" class="muted">None.</td></tr>{% endfor %}</tbody>
+  </table>
+  {% if overrides %}
+  <h3 class="sub-title">Other overrides</h3>
+  <p class="sub">Ongoing exceptions brought across from the v6 master. They run until removed.</p>
+  <table>
+    <thead><tr><th>Line</th><th>From</th><th>To</th><th class="num">bps</th><th>Reference</th><th></th></tr></thead>
+    <tbody>{% for o in overrides %}
+      <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ o.line }}</a></td>
+        <td>{{ o.effective_from|date:"d/m/Y" }}</td><td>{{ o.end_date|date:"d/m/Y"|default:"ongoing" }}</td>
+        <td class="num">{% if o.rate is None %}ends{% else %}{{ o.rate|bps }}{% endif %}</td><td class="muted">{{ o.reference }}</td>
+        <td class="num"><form method="post" action="{{ request.get_full_path }}" onsubmit="return confirm('Remove this override? The line goes back to its rate card rate.')">{% csrf_token %}
+          <input type="hidden" name="form_kind" value="adhoc"><input type="hidden" name="override_id" value="{{ o.pk }}">
+          <button class="btn danger-ghost small" name="action" value="delete_override">Remove</button></form></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+</div>
+
+<details class="panel" id="groups">
+  <summary><span class="check-title">Current rates by rebate group</span> <span class="pill muted">{{ group_rows|length }} groups</span></summary>
+  <p class="sub">Rate in bps for each group and fund. Orange = a different rate on a specific platform. Click a rate to see its history.</p>
+  <div class="scroll">
+  <table class="matrix">
+    <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}<th class="num">Active lines</th></tr></thead>
+    <tbody>
+    {% for row in group_rows %}
+      <tr>
+        <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
+        {% for c in row.cells %}
+          <td>{% if c %}
+            <a class="rate" href="{% url 'admin:master_ratecardentry_changelist' %}?group__id__exact={{ c.group.pk }}&fund__id__exact={{ c.fund.pk }}">{{ c.rate|default:"–" }}</a>
+            {% for p, r in c.exceptions %}<div class="exc">{{ p }}: {{ r }}</div>{% endfor %}
+            <div class="meta">{{ c.lines }} line{{ c.lines|pluralize }}</div>
+          {% endif %}</td>
+        {% endfor %}
+        <td class="num">{{ row.lines }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+
+{# ------------------------------------------------------------ Add / update rate change pop-up #}
+<dialog id="rc-dialog" class="modal" {% if dialog_open %}data-open-on-load="1"{% endif %}>
+  <form method="post" enctype="multipart/form-data" action="{{ request.get_full_path }}" id="rc-form" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="change_id" id="rc-change-id" value="{{ editing.pk|default:'' }}">
+    <div class="modal-head">
+      <h2 id="rc-title">{% if editing %}Update rate change{% else %}Add rate change{% endif %}</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+    </div>
+    {% if form.non_field_errors %}<div class="form-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <div class="form-grid">
+      <label>Fund {{ form.fund }}{% for e in form.fund.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <label>Rebate group {{ form.group }}{% for e in form.group.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <label>Platform {{ form.platform }}<span class="hint">Only platforms this group uses for this fund are listed.</span></label>
+      <label class="wide check"><input type="checkbox" id="rc-all"> New rebate – show every rebate group and platform (for a group's first rate on this fund)</label>
+      <label>Effective from {{ form.effective_from }}{% for e in form.effective_from.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <div class="rate-pair">
+        <div class="current"><span class="lbl">Current rate</span><span id="rc-current" class="val">Pick fund, group and date</span></div>
+        <label>New rate (bps) {{ form.new_rate_bps }}{% for e in form.new_rate_bps.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint">4 bps = 0.04% p.a.</span></label>
+      </div>
+      <label>Status {{ form.status }}<span class="hint">Choosing <b>Closed and loaded</b> adds the new rate to the rate card when you save.</span></label>
+      <label class="wide">Agreement file
+        <span id="rc-file-current" class="hint">{% if editing and editing.agreement_file %}Attached: {{ editing.agreement_name }} – choose a file to replace it{% endif %}</span>
+        <input type="file" name="agreement_file" accept=".pdf,.doc,.docx,.msg,.eml,.xls,.xlsx,.png,.jpg,.jpeg">
+        {% for e in form.agreement_file.errors %}<span class="field-error">{{ e }}</span>{% endfor %}
+        <span class="hint">PDF, Word, Outlook email, Excel or image, up to 20 MB. Saved in the app's agreements folder.</span></label>
+      <label class="wide">Notes {{ form.notes }}</label>
+    </div>
+    <div class="modal-foot">
+      <button type="submit" name="action" value="delete" class="btn danger-ghost" id="rc-delete" {% if not editing %}hidden{% endif %}
+              onclick="return confirm('Delete this rate change?')">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" name="action" value="save" class="btn">Save</button>
+    </div>
+  </form>
+</dialog>
+{{ rc_options|json_script:"rc-options" }}
+{{ rc_pending|json_script:"rc-pending" }}
+<script>
+(function () {
+  const dlg = document.getElementById('rc-dialog');
+  const form = document.getElementById('rc-form');
+  const options = JSON.parse(document.getElementById('rc-options').textContent);
+  const pending = JSON.parse(document.getElementById('rc-pending').textContent);
+  const f = name => form.elements[name];
+  const fund = f('fund'), group = f('group'), platform = f('platform'), eff = f('effective_from');
+  const current = document.getElementById('rc-current');
+  const currentUrl = "{% url 'master:current_rate' %}";
+
+  // Narrow the group list to the fund, and the platform list to the fund + group.
+  function filterSelect(select, allowed) {
+    for (const opt of select.options) {
+      if (!opt.value) continue;
+      const ok = !allowed || allowed.includes(opt.value);
+      opt.hidden = !ok; opt.disabled = !ok;
+    }
+    if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = '';
+  }
+  const showAll = document.getElementById('rc-all');
+  function narrow() {
+    const groups = showAll.checked ? null : options[fund.value];
+    filterSelect(group, fund.value && !showAll.checked ? Object.keys(groups || {}) : null);
+    const plats = !showAll.checked && fund.value && group.value && groups ? (groups[group.value] || []).map(String) : null;
+    filterSelect(platform, plats);
+    lookup();
+  }
+  let seq = 0;
+  async function lookup() {
+    if (!fund.value || !group.value) { current.textContent = 'Pick fund, group and date'; return; }
+    const q = new URLSearchParams({fund: fund.value, group: group.value, platform: platform.value, date: eff.value});
+    const mine = ++seq;
+    try {
+      const r = await (await fetch(currentUrl + '?' + q)).json();
+      if (mine === seq) current.textContent = r.label || 'No current rate';
+    } catch (e) { current.textContent = '–'; }
+  }
+  [fund, group, showAll].forEach(el => el.addEventListener('change', narrow));
+  [platform, eff].forEach(el => el.addEventListener('change', lookup));
+
+  function openChange(id) {
+    const fileNote = document.getElementById('rc-file-current');
+    if (id === 'new') {
+      form.reset(); showAll.checked = false;
+      ['fund', 'group', 'platform', 'effective_from', 'new_rate_bps', 'notes'].forEach(n => f(n).value = '');
+      f('status').value = 'proposed';
+      document.getElementById('rc-change-id').value = '';
+      document.getElementById('rc-title').textContent = 'Add rate change';
+      document.getElementById('rc-delete').hidden = true;
+      fileNote.textContent = '';
+      form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
+    } else {
+      const c = pending[id]; if (!c) return;
+      f('fund').value = c.fund; narrow();
+      f('group').value = c.group; narrow();
+      f('platform').value = c.platform; f('effective_from').value = c.effective_from;
+      f('new_rate_bps').value = c.new_rate_bps; f('status').value = c.status; f('notes').value = c.notes;
+      document.getElementById('rc-change-id').value = id;
+      document.getElementById('rc-title').textContent = 'Update rate change';
+      document.getElementById('rc-delete').hidden = false;
+      fileNote.textContent = c.file ? 'Attached: ' + c.file + ' – choose a file to replace it' : '';
+    }
+    narrow();
+    dlg.showModal();
+  }
+  document.querySelectorAll('[data-open-change]').forEach(el =>
+    el.addEventListener('click', () => openChange(el.dataset.openChange)));
+  dlg.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => dlg.close()));
+  if (dlg.dataset.openOnLoad) { narrow(); dlg.showModal(); }
+})();
+</script>
+{# ------------------------------------------------------------ Ad hoc change pop-up #}
+<dialog id="adhoc-dialog" class="modal" {% if adhoc_open %}data-open-on-load="1"{% endif %}>
+  <form method="post" action="{{ request.get_full_path }}" id="adhoc-form" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="form_kind" value="adhoc">
+    <div class="modal-head">
+      <h2>Ad hoc change</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+    </div>
+    <p class="sub">A different rate for the chosen lines for one quarter only. Doesn't change the rate card or the lines.</p>
+    {% if adhoc_form.non_field_errors %}<div class="form-error">{{ adhoc_form.non_field_errors|join:" " }}</div>{% endif %}
+    <div class="form-grid">
+      <label>Fund {{ adhoc_form.fund }}{% for e in adhoc_form.fund.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <label>Rebate group {{ adhoc_form.group }}{% for e in adhoc_form.group.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <label>Platform {{ adhoc_form.platform }}</label>
+      <div class="pair">
+        <label>Year {{ adhoc_form.year }}</label>
+        <label>Quarter {{ adhoc_form.quarter }}</label>
+      </div>
+      <div class="rate-pair">
+        <div class="current"><span class="lbl">Current rate</span><span id="adhoc-current" class="val">Pick fund and group</span></div>
+        <label>Rate for the quarter (bps) {{ adhoc_form.rate_bps }}{% for e in adhoc_form.rate_bps.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      </div>
+      <div class="wide">
+        <div class="lines-head"><span class="lbl">Lines <span id="adhoc-period" class="hint"></span></span>
+          <span class="hint"><a href="#" id="adhoc-all">Tick all</a> · <a href="#" id="adhoc-none">Untick all</a></span></div>
+        <div id="adhoc-lines" class="lines-box"><span class="hint">Pick a fund and group to list their lines.</span></div>
+        {% for e in adhoc_form.lines.errors %}<span class="field-error">{{ e }}</span>{% endfor %}
+      </div>
+      <label class="wide">Reason {{ adhoc_form.reason }}</label>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn">Save</button>
+    </div>
+  </form>
+</dialog>
+{{ adhoc_selected|json_script:"adhoc-selected" }}
+<script>
+(function () {
+  const dlg = document.getElementById('adhoc-dialog');
+  const form = document.getElementById('adhoc-form');
+  const options = JSON.parse(document.getElementById('rc-options').textContent);
+  let preselect = JSON.parse(document.getElementById('adhoc-selected').textContent);
+  const f = n => form.elements[n];
+  const box = document.getElementById('adhoc-lines');
+  const current = document.getElementById('adhoc-current');
+  const url = "{% url 'master:adhoc_lines' %}";
+
+  function filterSelect(select, allowed) {
+    for (const opt of select.options) {
+      if (!opt.value) continue;
+      const ok = !allowed || allowed.includes(opt.value);
+      opt.hidden = !ok; opt.disabled = !ok;
+    }
+    if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = '';
+  }
+  function narrow() {
+    const groups = options[f('fund').value];
+    filterSelect(f('group'), f('fund').value ? Object.keys(groups || {}) : null);
+    const plats = f('fund').value && f('group').value && groups ? (groups[f('group').value] || []).map(String) : null;
+    filterSelect(f('platform'), plats);
+    loadLines();
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let seq = 0;
+  async function loadLines() {
+    if (!f('fund').value || !f('group').value) {
+      box.innerHTML = '<span class="hint">Pick a fund and group to list their lines.</span>';
+      current.textContent = 'Pick fund and group'; document.getElementById('adhoc-period').textContent = ''; return;
+    }
+    const q = new URLSearchParams({fund: f('fund').value, group: f('group').value, platform: f('platform').value,
+                                   year: f('year').value, quarter: f('quarter').value});
+    const mine = ++seq;
+    const r = await (await fetch(url + '?' + q)).json();
+    if (mine !== seq) return;
+    document.getElementById('adhoc-period').textContent = r.period ? '(live ' + r.period + ')' : '';
+    if (!r.lines.length) { box.innerHTML = '<span class="hint">No lines live in this quarter.</span>'; current.textContent = '–'; return; }
+    const rates = [...new Set(r.lines.map(l => l.rate_bps || 'none'))];
+    current.textContent = rates.length === 1 ? rates[0] + ' bps on all ' + r.lines.length + ' lines' : 'Mixed: ' + rates.join(' / ') + ' bps';
+    box.innerHTML = r.lines.map(l => {
+      const checked = l.taken ? '' : (preselect.length ? (preselect.includes(l.id) ? 'checked' : '') : 'checked');
+      return `<label class="line-opt${l.taken ? ' taken' : ''}"><input type="checkbox" name="lines" value="${l.id}" ${checked} ${l.taken ? 'disabled' : ''}>
+        <span><b>${esc(l.row_id)}</b> · ${esc(l.platform)} · ${esc(l.label || '')}</span>
+        <span class="hint">${l.taken ? 'already has an ad hoc change this quarter' : (l.rate_bps ? l.rate_bps + ' bps now' : 'no rate')}</span></label>`;
+    }).join('');
+    preselect = [];
+  }
+  [f('fund'), f('group')].forEach(el => el.addEventListener('change', narrow));
+  [f('platform'), f('year'), f('quarter')].forEach(el => el.addEventListener('change', loadLines));
+  const tick = on => e => { e.preventDefault(); box.querySelectorAll('input:not(:disabled)').forEach(c => c.checked = on); };
+  document.getElementById('adhoc-all').addEventListener('click', tick(true));
+  document.getElementById('adhoc-none').addEventListener('click', tick(false));
+  document.querySelectorAll('[data-open-adhoc]').forEach(el => el.addEventListener('click', () => {
+    ['fund', 'group', 'platform', 'rate_bps', 'reason'].forEach(n => f(n).value = '');
+    form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
+    preselect = []; narrow(); dlg.showModal();
+  }));
+  dlg.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => dlg.close()));
+  if (dlg.dataset.openOnLoad) { narrow(); dlg.showModal(); }
+})();
+</script>
 {% endblock %}

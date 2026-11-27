@@ -8,9 +8,8 @@
       Rate shown is the rate at quarter end. Download this to replace the hand-typed Dashboard rows in the tracker.</p>
   </div>
   <form class="filters" style="margin:0 0 0 auto">
-    <label>Year <select name="year">{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
-    <label>Quarter <select name="q">{% for n in "1234" %}<option value="{{ n }}" {% if n|add:0 == q %}selected{% endif %}>Q{{ n }}</option>{% endfor %}</select></label>
-    <button class="btn ghost">Show</button>
+    {% include "master/_period.html" %}
+    <button class="btn ghost icon" title="Refresh" aria-label="Refresh">&#x21bb;</button>
     <a class="btn" href="?year={{ year }}&q={{ q }}&format=xlsx">Download Excel</a>
   </form>
 </div>
@@ -27,7 +26,7 @@
   <tbody>{% for r in rows %}
     <tr>
       <td>{{ r.platform.name }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
-      <td>{% if r.group %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ r.fund.id }}&group={{ r.group.id }}&status=&as_at={{ end|date:'Y-m-d' }}">{{ r.group }}</a>{% else %}–{% endif %}</td>
+      <td>{% if r.group %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ r.fund.id }}&group={{ r.group.id }}&status=&{{ period_qs }}">{{ r.group }}</a>{% else %}–{% endif %}</td>
       <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td><td class="num">{{ r.lines }}</td>
       <td class="note">{{ r.note }}</td>
     </tr>

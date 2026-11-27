@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import (CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateChangeNotice, RateOverride,
+from .models import (CodeMapping, Fund, Platform, RateCardEntry,
                      RebateGroup, RebateLine)
 from .rates import RateBook, bps
 from .templatetags.rebate import safe_next
@@ -18,6 +18,7 @@ admin.site.site_header = "Rebate Hub"
 admin.site.site_title = "Rebate Hub"
 admin.site.index_title = "Edit data"
 admin.site.site_url = "/"
+admin.site.enable_nav_sidebar = False  # the top bar and Back button do this job
 
 # Sign-in will come from the company platform, so the built-in user screens are hidden.
 admin.site.unregister(Group)
@@ -83,10 +84,12 @@ class StatusFilter(admin.SimpleListFilter):
         return qs
 
 
-class RateOverrideInline(admin.TabularInline):
-    model = RateOverride
-    extra = 0
-    fields = ["effective_from", "rate", "reference", "note"]
+class ReachedFromTabsMixin:
+    """Not listed on the Edit data home – these are added and edited from their own tabs
+    (Master lines, Rates), which open these forms directly. The forms themselves still work."""
+
+    def has_module_permission(self, request):
+        return False
 
 
 class CodeMappingInline(admin.TabularInline):
@@ -97,14 +100,15 @@ class CodeMappingInline(admin.TabularInline):
 
 
 @admin.register(RebateLine)
-class RebateLineAdmin(BaseAdmin):
+class RebateLineAdmin(ReachedFromTabsMixin, BaseAdmin):
     list_display = ["row_id", "platform", "fund_short", "group", "label", "portfolio_code", "start_date", "end_date",
                     "rate_today"]
     list_filter = [StatusFilter, "platform", "fund", "group"]
     search_fields = ["row_id", "dealer_group", "managed_portfolio", "portfolio_code", "group__name", "note"]
     list_select_related = ["fund", "platform", "group"]
     autocomplete_fields = ["group"]
-    inlines = [RateOverrideInline, CodeMappingInline]
+    # Rates for a line come from the rate card; one-quarter exceptions are Ad hoc changes on the Rates tab.
+    inlines = [CodeMappingInline]
     list_per_page = 100
     fieldsets = [
         (None, {"fields": ["row_id", "fund", "platform", "group"]}),
@@ -146,7 +150,7 @@ class RebateLineAdmin(BaseAdmin):
 
 
 @admin.register(RateCardEntry)
-class RateCardEntryAdmin(BaseAdmin):
+class RateCardEntryAdmin(ReachedFromTabsMixin, BaseAdmin):
     list_display = ["fund", "group", "platform_label", "effective_from", "rate_bps_col", "reference"]
     list_filter = ["fund", "platform", "group"]
     search_fields = ["group__name", "reference", "note", "fund__code"]
@@ -164,11 +168,7 @@ class RateCardEntryAdmin(BaseAdmin):
         return bps(obj.rate)
 
 
-@admin.register(RateOverride)
-class RateOverrideAdmin(BaseAdmin):
-    list_display = ["line", "effective_from", "rate", "reference"]
-    search_fields = ["line__row_id", "line__managed_portfolio", "line__dealer_group", "reference"]
-    autocomplete_fields = ["line"]
+# Overrides are managed as Ad hoc changes on the Rates tab, not here.
 
 
 @admin.register(Fund)
@@ -229,38 +229,4 @@ class CodeMappingAdmin(BaseAdmin):
     list_per_page = 200
 
 
-class RateChangeNoticeInline(admin.TabularInline):
-    model = RateChangeNotice
-    extra = 1
-    fields = ["platform", "status", "notified_on", "confirmed_on", "first_seen_period", "notes"]
-
-
-@admin.register(RateChange)
-class RateChangeAdmin(BaseAdmin):
-    list_display = ["fund", "group", "platform_label", "old_bps", "new_bps", "effective_from", "status",
-                    "rollout"]
-    list_filter = ["status", "fund", "group"]
-    search_fields = ["group__name", "agreement_reference", "notes"]
-    autocomplete_fields = ["group", "rate_card_entry"]
-    inlines = [RateChangeNoticeInline]
-    readonly_fields = ["created_at", "updated_at"]
-
-    @admin.display(description="Platform")
-    def platform_label(self, obj):
-        return obj.platform or "All"
-
-    @admin.display(description="Old (bps)")
-    def old_bps(self, obj):
-        return bps(obj.old_rate)
-
-    @admin.display(description="New (bps)")
-    def new_bps(self, obj):
-        return bps(obj.new_rate)
-
-    @admin.display(description="Platforms done")
-    def rollout(self, obj):
-        notices = list(obj.notices.all())
-        if not notices:
-            return "–"
-        done = sum(n.status in (RateChangeNotice.SEEN, RateChangeNotice.CONFIRMED, RateChangeNotice.NA) for n in notices)
-        return f"{done}/{len(notices)}"
+# Rate changes are added and edited on the Rates tab (pop-up), not here.

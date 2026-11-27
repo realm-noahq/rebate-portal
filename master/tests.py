@@ -1,10 +1,14 @@
 from datetime import date
 from decimal import Decimal as D
 
+import shutil
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import Fund, Platform, RateCardEntry, RateOverride, RebateGroup, RebateLine
+from .models import AdhocChange, Fund, Platform, RateCardEntry, RateChange, RateOverride, RebateGroup, RebateLine
 from .rates import RateBook, quarter_bounds
 
 
@@ -88,9 +92,22 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get(reverse("master:overview")).status_code, 302)
 
     def test_pages_render(self):
-        for name in ("overview", "lines", "rates", "checks", "quarter"):
+        for name in ("overview", "lines", "rates", "quarter"):
             resp = self.client.get(reverse(f"master:{name}"), {"as_at": "2026-09-30", "year": 2026, "q": 3})
             self.assertEqual(resp.status_code, 200, name)
+        # data checks live on the overview; the old address redirects there
+        overview = self.client.get(reverse("master:overview"))
+        self.assertContains(overview, 'id="checks"')
+        self.assertContains(overview, "Active lines that need attention")
+        self.assertNotContains(overview, "By platform")
+        self.assertRedirects(self.client.get(reverse("master:checks"), {"as_at": "2026-09-30"}),
+                             "/?year=2026&q=3#checks", fetch_redirect_response=False)
+        # the platform summary and rate change register live on Rates
+        rates = self.client.get(reverse("master:rates"), {"as_at": "2026-09-30"})
+        self.assertContains(rates, "By platform")
+        self.assertContains(rates, "+ Add rate change")
+        self.assertContains(rates, 'id="groups"')
+        self.assertEqual([r["active"] for r in rates.context["platform_rows"] if r["platform"] == self.hub], [1])
         resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
         self.assertContains(resp, "Rate change in quarter: 3 bps → 4 bps from 01/08")
 
@@ -101,7 +118,7 @@ class PageTests(TestCase):
             self.assertTrue(resp.content.startswith(b"PK"))
 
     def test_admin_pages(self):
-        for model in ("codemapping", "ratechange", "rateoverride"):  # empty lists: Django shows no button bar
+        for model in ("codemapping",):  # empty list: Django shows no button bar
             resp = self.client.get(f"/admin/master/{model}/")
             self.assertEqual(resp.status_code, 200, model)
             self.assertContains(resp, 'class="addlink"')
@@ -115,6 +132,18 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/").status_code, 200)
         self.assertContains(self.client.get("/admin/master/rebateline/add/"), 'value="R0003"')
         self.assertEqual(self.client.get("/admin/auth/user/").status_code, 404)
+        # rate changes and overrides are handled on the Rates tab now
+        self.assertEqual(self.client.get("/admin/master/ratechange/").status_code, 404)
+        self.assertEqual(self.client.get("/admin/master/rateoverride/").status_code, 404)
+        self.assertNotContains(self.client.get("/admin/master/rebateline/add/"), "overrides-TOTAL_FORMS")
+        self.assertNotContains(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/"), "overrides-TOTAL_FORMS")
+        # Edit data home lists only what has no tab of its own; lines and rate card forms still open from the tabs
+        home = self.client.get("/admin/")
+        for hidden in ("/admin/master/rebateline/", "/admin/master/ratecardentry/", "/admin/master/rateoverride/"):
+            self.assertNotContains(home, f'href="{hidden}"')
+        for shown in ("/admin/master/codemapping/", "/admin/master/fund/", "/admin/master/platform/",
+                      "/admin/master/rebategroup/"):
+            self.assertContains(home, f'href="{shown}"')
 
     def test_edit_button_opens_one_row(self):
         url = "/admin/master/rebategroup/"
@@ -157,3 +186,206 @@ class PageTests(TestCase):
         self.client.post(f"/admin/master/rebategroup/{self.evi.pk}/change/",
                          {"name": "Evidentia", "contact_emails": "a@b.com", "payment_details": "", "notes": ""})
         self.assertEqual(self.evi.history.latest().history_user.username, "demo")
+
+
+    def test_overview_quarter_picker(self):
+        resp = self.client.get(reverse("master:overview"), {"year": 2026, "q": 3})
+        self.assertEqual(resp.context["as_at"], date(2026, 7, 1))
+        self.assertContains(resp, "2026 Q3")
+        self.assertNotContains(resp, "Next Row ID")
+        self.assertNotContains(resp, 'type="date"')
+
+    def test_every_page_uses_year_and_quarter(self):
+        for name in ("overview", "lines", "rates", "quarter"):
+            resp = self.client.get(reverse(f"master:{name}"), {"year": 2026, "q": 3})
+            self.assertContains(resp, '<select name="q">', msg_prefix=name)
+            self.assertContains(resp, "Q3 (Jul)", msg_prefix=name)
+            self.assertNotContains(resp, 'type="date" name="as_at"', msg_prefix=name)
+        resp = self.client.get(reverse("master:rates"), {"year": 2026, "q": 3})
+        self.assertEqual(resp.context["as_at"], date(2026, 7, 1))
+        # an old-style date link opens the quarter it falls in
+        resp = self.client.get(reverse("master:lines"), {"as_at": "2026-08-15"})
+        self.assertEqual((resp.context["year"], resp.context["q"], resp.context["as_at"]), (2026, 3, date(2026, 7, 1)))
+
+    def test_lines_clear_filters(self):
+        self.assertNotContains(self.client.get(reverse("master:lines")), "Clear filters")
+        self.assertContains(self.client.get(reverse("master:lines"), {"platform": self.hub.pk}), "Clear filters")
+
+
+TMP_MEDIA = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=TMP_MEDIA)
+class RateChangePopupTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TMP_MEDIA, ignore_errors=True)
+
+    def post(self, **data):
+        base = {"action": "save", "change_id": "", "fund": self.stif.pk, "group": self.evi.pk, "platform": "",
+                "effective_from": "2026-10-01", "new_rate_bps": "5", "status": "proposed", "notes": ""}
+        base.update(data)
+        return self.client.post(reverse("master:rates"), base)
+
+    def test_add_proposed_change_fills_old_rate_and_does_not_touch_rate_card(self):
+        before = RateCardEntry.objects.count()
+        resp = self.post(agreement_file=SimpleUploadedFile("Evidentia amendment.pdf", b"%PDF-1.4 test",
+                                                           content_type="application/pdf"))
+        self.assertEqual(resp.status_code, 302)
+        rc = RateChange.objects.get()
+        self.assertEqual((rc.old_rate, rc.new_rate, rc.status), (D("0.0004"), D("0.0005"), "proposed"))
+        self.assertTrue(rc.agreement_file.name.startswith("agreements/2026/OMF3725AU_evidentia_"))
+        self.assertEqual(RateCardEntry.objects.count(), before)
+        page = self.client.get(reverse("master:rates"))
+        self.assertContains(page, "Proposed")
+        self.assertContains(page, "Evidentia_amendment.pdf")
+
+    def test_closed_and_loaded_adds_rate_card_entry(self):
+        self.post()
+        rc = RateChange.objects.get()
+        resp = self.post(change_id=rc.pk, status="loaded")
+        self.assertEqual(resp.status_code, 302)
+        rc.refresh_from_db()
+        self.assertIsNotNone(rc.rate_card_entry)
+        self.assertEqual(rc.rate_card_entry.rate, D("0.0005"))
+        self.assertEqual(RateBook().evaluate(self.line, date(2026, 10, 1)).applied_rate, D("0.0005"))
+        # loaded changes are locked
+        self.post(change_id=rc.pk, new_rate_bps="6")
+        rc.refresh_from_db()
+        self.assertEqual(rc.new_rate, D("0.0005"))
+
+    def test_platform_specific_old_rate_and_lookup(self):
+        self.post(platform=self.nw.pk, new_rate_bps="3")
+        self.assertEqual(RateChange.objects.get().old_rate, D("0.0002"))
+        r = self.client.get(reverse("master:current_rate"), {"fund": self.stif.pk, "group": self.evi.pk,
+                                                             "platform": self.nw.pk, "date": "2026-10-01"}).json()
+        self.assertEqual(r["rate_bps"], "2")
+        self.assertIn("platform rate", r["label"])
+        r = self.client.get(reverse("master:current_rate"), {"fund": self.stif.pk, "group": self.evi.pk,
+                                                             "platform": "", "date": "2026-08-01"}).json()
+        self.assertEqual(r["rate_bps"], "3")
+
+    def test_validation_reopens_popup(self):
+        resp = self.post(new_rate_bps="4")  # same as the current rate
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "data-open-on-load")
+        self.assertContains(resp, "That is the current rate")
+        self.assertFalse(RateChange.objects.exists())
+
+    def test_delete_pending_change(self):
+        self.post()
+        rc = RateChange.objects.get()
+        self.post(change_id=rc.pk, action="delete")
+        self.assertFalse(RateChange.objects.exists())
+
+
+@override_settings(MEDIA_ROOT=TMP_MEDIA)
+class AdhocChangeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+        cls.line2 = RebateLine.objects.create(row_id="R0003", fund=cls.stif, platform=cls.hub, group=cls.evi,
+                                              start_date=date(2025, 1, 1))
+
+    def post(self, **data):
+        base = {"form_kind": "adhoc", "fund": self.stif.pk, "group": self.evi.pk, "platform": self.hub.pk,
+                "year": 2026, "quarter": 4, "rate_bps": "6", "lines": [self.line.pk], "reason": "One-off"}
+        base.update(data)
+        return self.client.post(reverse("master:rates"), base)
+
+    def test_only_applies_for_the_quarter_and_leaves_rate_card_alone(self):
+        cards = RateCardEntry.objects.count()
+        resp = self.post()
+        self.assertEqual(resp.status_code, 302)
+        ac = AdhocChange.objects.get()
+        self.assertEqual((ac.period, ac.rate, ac.overrides.count()), ("2026 Q4", D("0.0006"), 1))
+        book = RateBook()
+        self.assertEqual(book.evaluate(self.line, date(2026, 9, 30)).applied_rate, D("0.0004"))   # before
+        self.assertEqual(book.evaluate(self.line, date(2026, 11, 1)).applied_rate, D("0.0006"))   # in the quarter
+        self.assertEqual(book.evaluate(self.line, date(2027, 1, 1)).applied_rate, D("0.0004"))    # after
+        self.assertEqual(book.evaluate(self.line2, date(2026, 11, 1)).applied_rate, D("0.0004"))  # line not ticked
+        self.assertEqual(RateCardEntry.objects.count(), cards)
+        # removing it puts the quarter back to normal
+        self.client.post(reverse("master:rates"), {"form_kind": "adhoc", "action": "delete_adhoc", "adhoc_id": ac.pk})
+        self.assertFalse(RateOverride.objects.exists())
+
+    def test_ongoing_override_comes_back_after_the_quarter(self):
+        RateOverride.objects.create(line=self.line, effective_from=date(2024, 1, 1), rate=D("0.0010"))
+        self.post()
+        book = RateBook()
+        self.assertEqual(book.evaluate(self.line, date(2026, 11, 1)).applied_rate, D("0.0006"))
+        self.assertEqual(book.evaluate(self.line, date(2027, 1, 1)).applied_rate, D("0.0010"))
+        self.assertEqual(book.segments(self.line, date(2026, 10, 1), date(2027, 3, 31)),
+                         [(date(2026, 10, 1), date(2026, 12, 31), D("0.0006")),
+                          (date(2027, 1, 1), date(2027, 3, 31), D("0.0010"))])
+
+    def test_validation(self):
+        self.post()
+        resp = self.post()  # same line, same quarter again
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Already has an ad hoc change for 2026 Q4")
+        resp = self.post(lines=[self.nw_line.pk])  # Netwealth line, Hub chosen
+        self.assertContains(resp, "don&#x27;t match")
+        resp = self.post(lines=[])
+        self.assertContains(resp, "Tick at least one line")
+        self.assertEqual(AdhocChange.objects.count(), 1)
+
+    def test_lines_lookup(self):
+        self.post()
+        r = self.client.get(reverse("master:adhoc_lines"), {"fund": self.stif.pk, "group": self.evi.pk,
+                                                            "platform": self.hub.pk, "year": 2026, "quarter": 4}).json()
+        self.assertEqual([(l["row_id"], l["taken"]) for l in r["lines"]], [("R0001", True), ("R0003", False)])
+        self.assertEqual(r["lines"][1]["rate_bps"], "4")
+
+
+class AddMappingFromChecksTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+        from .models import CodeMapping
+        cls.koda = RebateGroup.objects.create(name="Koda")
+        RateCardEntry.objects.create(fund=cls.stif, group=cls.koda, effective_from=date(2020, 1, 1), rate=D("0.0003"))
+        # each platform needs a code table for the check to apply
+        CodeMapping.objects.create(platform=cls.hub, code="XXX001", group=cls.evi)
+        CodeMapping.objects.create(platform=cls.nw, code="OTHER", group=cls.evi)
+        cls.hub_line = RebateLine.objects.create(row_id="R0010", fund=cls.stif, platform=cls.hub, group=cls.evi,
+                                                 portfolio_code="CHR001", managed_portfolio="Rosemont Moderate")
+        cls.nw_a = RebateLine.objects.create(row_id="R0011", fund=cls.stif, platform=cls.nw, group=cls.koda,
+                                             portfolio_code="ALLINV-OMF3725AU")
+        cls.nw_b = RebateLine.objects.create(row_id="R0012", fund=cls.stif, platform=cls.nw, group=cls.koda,
+                                             portfolio_code="ALLINV-OMF5868AU")
+
+    def section(self):
+        resp = self.client.get(reverse("master:overview"))
+        return next(s for s in resp.context["sections"] if s["title"] == "Portfolio codes with no code mapping")
+
+    def test_rows_show_what_will_be_added(self):
+        s = self.section()
+        self.assertEqual([r[-1] for r in s["rows"]], ["CHR001 → Evidentia", "ALLINV → Koda", "ALLINV → Koda"])
+        self.assertContains(self.client.get(reverse("master:overview")), ">Add all</button>")
+
+    def test_add_one_and_add_all(self):
+        from .models import CodeMapping
+        resp = self.client.post(reverse("master:overview"), {"action": "add_mapping", "line_id": [self.hub_line.pk]})
+        self.assertEqual(resp.status_code, 302)
+        m = CodeMapping.objects.get(platform=self.hub, code="CHR001")
+        self.assertEqual((m.group, m.line), (self.evi, self.hub_line))
+        self.assertEqual(len(self.section()["rows"]), 2)
+        # add all: the two Netwealth lines share dealer code ALLINV -> one mapping
+        self.client.post(reverse("master:overview"), {"action": "add_mapping", "line_id": [self.nw_a.pk, self.nw_b.pk]})
+        m = CodeMapping.objects.get(platform=self.nw, code="ALLINV")
+        self.assertEqual((m.group, m.line), (self.koda, None))
+        self.assertEqual(self.section()["rows"], [])
+
+    def test_does_not_overwrite_a_different_mapping(self):
+        from .models import CodeMapping
+        CodeMapping.objects.create(platform=self.nw, code="ALLINV", group=self.evi)
+        resp = self.client.post(reverse("master:overview"), {"action": "add_mapping", "line_id": [self.nw_a.pk]},
+                                follow=True)
+        self.assertContains(resp, "already mapped to Evidentia")
+        self.assertEqual(CodeMapping.objects.get(platform=self.nw, code="ALLINV").group, self.evi)

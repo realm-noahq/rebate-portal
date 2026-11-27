@@ -2,10 +2,10 @@
 {% block title %}Master lines{% endblock %}
 {% block content %}
 <h1>Master lines</h1>
-<p class="sub">{{ results|length }} line{{ results|length|pluralize }} · rates as at {{ as_at|date:"j M Y" }}. Rates are worked out from the rate card and overrides – edit those, not the line.</p>
+<p class="sub">{{ results|length }} line{{ results|length|pluralize }} · {{ quarter }} (as at {{ as_at|date:"j M Y" }}). Rates are worked out from the rate card and overrides – edit those, not the line.</p>
 
 <form class="filters">
-  <label>As at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
+  {% include "master/_period.html" %}
   <label>Platform <select name="platform"><option value="">All</option>
     {% for p in platforms %}<option value="{{ p.id }}" {% if f.platform == p.id|stringformat:"s" %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
   <label>Fund <select name="fund"><option value="">All</option>
@@ -19,6 +19,7 @@
     <option value="override" {% if f.check == 'override' %}selected{% endif %}>Overrides only</option></select></label>
   <label>Search <input type="search" name="q" value="{{ f.q }}" placeholder="portfolio, code, client…"></label>
   <button class="btn">Filter</button>
+  {% if filtered %}<a class="clear-filters" href="{% url 'master:lines' %}" title="Back to all active lines">&times; Clear filters</a>{% endif %}
   <div class="row-actions">
     <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
     <a class="btn" href="{% url 'admin:master_rebateline_add' %}?next={{ request.get_full_path|urlencode }}">Add line</a>

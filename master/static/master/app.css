@@ -57,3 +57,91 @@ input, select { font: inherit; padding: 6px 8px; border: 1px solid #cdd3dd; bord
 section.check h2 { display: flex; gap: 8px; align-items: center; }
 .empty { color: var(--ok); }
 .note { font-size: 12px; color: var(--warn); }
+
+/* page layout bits */
+.page-head { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.page-head .sub { margin: 0; }
+.page-head form.filters { margin: 0 0 0 auto; }
+.panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.panel-head + .sub { margin-top: 0; }
+.panel-head h2 { margin: 0; }
+.panel-head .btn { margin-left: auto; }
+.panel > .sub { margin-top: -4px; }
+.section-title { font-size: 18px; margin: 8px 0 4px; scroll-margin-top: 16px; }
+a.kpi { color: inherit; text-decoration: none; transition: border-color .15s; }
+a.kpi:hover { border-color: var(--accent); text-decoration: none; }
+.kpi.warn .n { color: var(--warn); }
+details.panel > summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: center; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::before { content: "▸"; color: var(--muted); width: 12px; }
+details.panel[open] > summary::before { content: "▾"; }
+details.panel[open] > summary { margin-bottom: 10px; }
+.check-title { font-weight: 600; font-size: 15px; }
+.scroll-x { overflow-x: auto; }
+.cell-sub { font-size: 12px; color: var(--muted); margin-top: 2px; max-width: 420px; }
+th.sep, td.sep { border-left: 1px solid var(--line); }
+tfoot td { border-top: 2px solid var(--line); border-bottom: 0; background: #fafbfc; }
+
+/* icon buttons, messages, clickable rows */
+.btn.icon { padding: 5px 11px; font-size: 17px; line-height: 1.1; }
+.btn.danger-ghost { background: #fff; color: var(--err); border-color: var(--err); }
+.btn.danger-ghost:hover { background: var(--err-bg); }
+.pill.info { background: var(--navy-soft); color: var(--navy); }
+tr.clickable { cursor: pointer; }
+tr.row-pending td { background: #fffaf0; }
+tr.row-pending:hover td { background: #fff3dc; }
+ul.messages { list-style: none; padding: 0; margin: 0 0 12px; }
+.msg { padding: 9px 12px; border-radius: 8px; margin-bottom: 6px; background: var(--info-bg); }
+.msg.success { background: var(--ok-bg); color: var(--ok); }
+.msg.error { background: var(--err-bg); color: var(--err); }
+.msg.warning { background: var(--warn-bg); color: var(--warn); }
+.clear-filters { align-self: center; font-size: 13px; padding: 6px 10px; border-radius: 6px; background: var(--info-bg); color: var(--text); }
+.clear-filters:hover { background: var(--navy-soft); text-decoration: none; }
+
+/* pop-up (dialog) */
+dialog.modal { border: 0; border-radius: 12px; padding: 0; width: min(720px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgba(16, 24, 40, .25); color: var(--text); }
+dialog.modal::backdrop { background: rgba(16, 24, 40, .45); }
+dialog.modal form { padding: 18px 20px; }
+.modal-head { display: flex; align-items: center; margin-bottom: 12px; }
+.modal-head h2 { margin: 0; font-size: 18px; }
+.icon-btn { margin-left: auto; border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: var(--muted); }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.form-grid label.wide, .form-grid .rate-pair { grid-column: 1 / -1; }
+.form-grid select, .form-grid input, .form-grid textarea { font: inherit; font-weight: 400; width: 100%; }
+.form-grid textarea { padding: 6px 8px; border: 1px solid #cdd3dd; border-radius: 6px; resize: vertical; }
+.rate-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; background: var(--bg); border-radius: 8px; padding: 10px 12px; }
+.rate-pair .current { display: flex; flex-direction: column; gap: 4px; }
+.rate-pair .lbl { font-size: 13px; font-weight: 600; }
+.rate-pair .val { font-size: 15px; padding: 6px 0; }
+.hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+.field-error { font-weight: 400; font-size: 12px; color: var(--err); }
+.form-error { background: var(--err-bg); color: var(--err); padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
+.modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.modal-foot .spacer { flex: 1; }
+@media (max-width: 640px) { .form-grid, .rate-pair { grid-template-columns: 1fr; } }
+
+/* keep the HTML hidden attribute working on styled elements (e.g. Delete on a new rate change) */
+[hidden] { display: none !important; }
+
+/* save / delete messages float at the top right so they're seen wherever the page scrolls to */
+ul.messages.toast { position: fixed; top: 64px; right: 20px; z-index: 50; max-width: 460px; cursor: pointer;
+  animation: toast-out .4s ease 8s forwards; }
+ul.messages.toast .msg { box-shadow: 0 8px 24px rgba(16, 24, 40, .18); }
+@keyframes toast-out { to { opacity: 0; visibility: hidden; } }
+.head-actions { margin-left: auto; display: flex; gap: 8px; }
+.panel-head .head-actions .btn { margin-left: 0; }
+.btn.small { padding: 3px 10px; font-size: 12px; }
+.sub-title { font-size: 14px; margin: 18px 0 2px; }
+.form-grid label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+.form-grid label.check input { width: auto; }
+.form-grid .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.lines-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.lines-head .lbl { font-size: 13px; font-weight: 600; }
+.lines-box { max-height: 220px; overflow: auto; border: 1px solid #cdd3dd; border-radius: 6px; padding: 4px; background: #fff; }
+.form-grid .lines-box label.line-opt { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; padding: 4px 6px; border-radius: 4px; }
+.form-grid .lines-box label.line-opt input { width: auto; }
+.form-grid .lines-box label.line-opt:hover { background: var(--bg); }
+.form-grid .lines-box label.line-opt .hint { margin-left: auto; white-space: nowrap; }
+.form-grid .lines-box label.line-opt.taken { opacity: .55; }

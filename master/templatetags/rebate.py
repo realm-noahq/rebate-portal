@@ -15,6 +15,15 @@ def bps(rate):
     return _bps(rate)
 
 
+@register.filter
+def index(seq, i):
+    """seq|index:n -> seq[n]"""
+    try:
+        return seq[i]
+    except (IndexError, TypeError, KeyError):
+        return None
+
+
 def safe_next(request):
     """The ?next= page to return to, only if it is a page on this site."""
     if request is None:

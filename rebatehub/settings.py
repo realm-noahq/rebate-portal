@@ -132,3 +132,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 REBATEHUB_DEMO_MODE = os.environ.get('REBATEHUB_DEMO_MODE', '1') != '0'
 LOGIN_URL = 'admin:login'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Uploaded files (rate change agreements). Kept out of git with the rest of data/.
+# On the company platform, point this at its file storage instead.
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'data' / 'uploads'

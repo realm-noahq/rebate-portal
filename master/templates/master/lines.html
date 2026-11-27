@@ -1,8 +1,16 @@
 {% extends "master/base.html" %}{% load rebate %}
 {% block title %}Master data{% endblock %}
 {% block content %}
-<h1>Master data</h1>
-<p class="sub">{{ results|length }} line{{ results|length|pluralize }} · {{ quarter }} (as at {{ as_at|date:"j M Y" }}). Rates are worked out from the rate card and overrides – edit those, not the line.</p>
+<div class="page-head">
+  <div>
+    <h1>Master data</h1>
+    <p class="sub">{{ results|length }} line{{ results|length|pluralize }} · {{ quarter }} (as at {{ as_at|date:"j M Y" }}). Rates are worked out from the rate card and overrides – edit those, not the line.</p>
+  </div>
+  <div class="row-actions">
+    <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
+    <a class="btn" href="{% url 'admin:master_rebateline_add' %}?next={{ request.get_full_path|urlencode }}">Add line</a>
+  </div>
+</div>
 
 <form class="filters">
   {% include "master/_period.html" %}
@@ -21,10 +29,6 @@
   <label>Search <input type="search" name="search" value="{{ f.search }}" placeholder="portfolio, code, client…"></label>
   <button class="btn">Filter</button>
   {% if filtered %}<a class="clear-filters" href="{% url 'master:lines' %}" title="Back to all active lines">&times; Clear filters</a>{% endif %}
-  <div class="row-actions">
-    <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
-    <a class="btn" href="{% url 'admin:master_rebateline_add' %}?next={{ request.get_full_path|urlencode }}">Add line</a>
-  </div>
 </form>
 
 <div class="scroll">

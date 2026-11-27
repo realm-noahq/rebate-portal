@@ -48,7 +48,7 @@ input, select { font: inherit; padding: 6px 8px; border: 1px solid #cdd3dd; bord
 .btn { display: inline-block; font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--navy); background: var(--navy); color: #fff; cursor: pointer; }
 .btn:hover { text-decoration: none; opacity: .92; }
 .btn.ghost { background: #fff; color: var(--navy); }
-.row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; align-items: center; }
 .matrix td { text-align: center; }
 .matrix td:first-child, .matrix th:first-child { text-align: left; }
 .matrix .rate { font-weight: 600; font-size: 15px; }
@@ -95,7 +95,10 @@ ul.messages { list-style: none; padding: 0; margin: 0 0 12px; }
 .msg.success { background: var(--ok-bg); color: var(--ok); }
 .msg.error { background: var(--err-bg); color: var(--err); }
 .msg.warning { background: var(--warn-bg); color: var(--warn); }
-.clear-filters { align-self: center; font-size: 13px; padding: 6px 10px; border-radius: 6px; background: var(--info-bg); color: var(--text); }
+/* Filter button and Clear filters: same height and bottom edge as the dropdowns beside them */
+form.filters > .btn:not(.icon) { padding-top: 4px; padding-bottom: 4px; }
+.clear-filters { align-self: end; display: inline-flex; align-items: center; padding: 4px 12px; border: 1px solid transparent;
+  border-radius: 6px; background: var(--info-bg); color: var(--text); }
 .clear-filters:hover { background: var(--navy-soft); text-decoration: none; }
 
 /* pop-up (dialog) */

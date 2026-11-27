@@ -21,7 +21,7 @@
   <button class="btn">Filter</button>
   <div class="row-actions">
     <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
-    <a class="btn" href="{% url 'admin:master_rebateline_add' %}">Add line</a>
+    <a class="btn" href="{% url 'admin:master_rebateline_add' %}?next={{ request.get_full_path|urlencode }}">Add line</a>
   </div>
 </form>
 
@@ -32,7 +32,7 @@
   <tbody>
   {% for r in results %}
     <tr>
-      <td><a href="{% url 'admin:master_rebateline_change' r.line.pk %}">{{ r.line.row_id }}</a></td>
+      <td><a href="{% url 'admin:master_rebateline_change' r.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ r.line.row_id }}</a></td>
       <td>{{ r.line.platform.name }}</td>
       <td>{{ r.line.fund.short_name|default:r.line.fund.code }}</td>
       <td>{{ r.line.group|default:"–" }}</td>

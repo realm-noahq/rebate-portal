@@ -9,7 +9,7 @@
   <form class="filters" style="margin:0 0 0 auto">
     <label>As at <input type="date" name="as_at" value="{{ as_at|date:'Y-m-d' }}"></label>
     <button class="btn ghost">Show</button>
-    <a class="btn" href="{% url 'admin:master_ratecardentry_add' %}">Add rate</a>
+    <a class="btn" href="{% url 'admin:master_ratecardentry_add' %}?next={{ request.get_full_path|urlencode }}">Add rate</a>
   </form>
 </div>
 
@@ -20,7 +20,7 @@
   <tbody>
   {% for row in rows %}
     <tr>
-      <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}">{{ row.group }}</a></td>
+      <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
       {% for c in row.cells %}
         <td>{% if c %}
           <a class="rate" href="{% url 'admin:master_ratecardentry_changelist' %}?group__id__exact={{ c.group.pk }}&fund__id__exact={{ c.fund.pk }}">{{ c.rate|default:"–" }}</a>
@@ -51,7 +51,7 @@
     <table>
       <thead><tr><th>Line</th><th>From</th><th class="num">bps</th><th>Reference</th></tr></thead>
       <tbody>{% for o in overrides %}
-        <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}">{{ o.line }}</a></td><td>{{ o.effective_from|date:"d/m/Y" }}</td>
+        <tr><td><a href="{% url 'admin:master_rebateline_change' o.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ o.line }}</a></td><td>{{ o.effective_from|date:"d/m/Y" }}</td>
           <td class="num">{% if o.rate is None %}ends{% else %}{{ o.rate|bps }}{% endif %}</td><td class="muted">{{ o.reference }}</td></tr>
       {% empty %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</tbody>
     </table>

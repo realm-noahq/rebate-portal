@@ -1,0 +1,24 @@
+{% extends "admin/base.html" %}
+{% load static rebate %}
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | Rebate Hub{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'master/admin-extra.css' %}">{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'master:overview' %}">Rebate Hub</a></div>
+{% endblock %}
+
+{% block usertools %}{% endblock %}
+
+{% block nav-global %}
+<nav class="rh-nav">
+  <a href="{% url 'master:overview' %}">Overview</a>
+  <a href="{% url 'master:lines' %}">Master lines</a>
+  <a href="{% url 'master:rates' %}">Rates</a>
+  <a href="{% url 'master:checks' %}">Data checks</a>
+  <a href="{% url 'master:quarter' %}">Quarter set-up</a>
+  <a href="{% url 'admin:index' %}" class="on">Edit data</a>
+  {% include "admin/color_theme_toggle.html" %}
+</nav>
+{% endblock %}
+
+{% block pretitle %}{% back_link %}{% endblock %}

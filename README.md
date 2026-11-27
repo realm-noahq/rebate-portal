@@ -10,8 +10,23 @@ overrides and platform code mappings are kept, with a full change history.
 .\start.ps1
 ```
 
-This opens http://127.0.0.1:8000/. Your login is in `data\LOCAL_LOGIN.txt`. Change the password after
-your first login.
+This opens http://127.0.0.1:8000/. There is no login screen: the app is in **demo mode**, where every
+request runs as a built-in `demo` user (change history records "demo").
+
+### When it moves to the company web platform
+
+Turn demo mode off by setting the environment variable `REBATEHUB_DEMO_MODE=0`, then plug in the platform's
+sign-in. For example, if the platform passes the signed-in user in a header, add Django's
+`RemoteUserMiddleware`. Pages then require a signed-in user, and history records real names.
+Also set `REBATEHUB_SECRET_KEY` to a real secret key.
+
+## Edit screens
+
+* Lists have **Add**, **Edit** and **Delete** buttons. Tick one row and click Edit, or tick rows and click Delete
+  (you'll be asked to confirm). You can also click a row's ID to open it.
+* Every edit screen has a **← Back** button. If you opened it from Master lines, Rates or Overview, Back and
+  Save take you back to that page. Otherwise they take you to the list.
+* For rebate lines, prefer setting an **End Date** over deleting, so the history and overrides are kept.
 
 ## What's where
 

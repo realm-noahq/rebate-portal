@@ -1,0 +1,31 @@
+{% load i18n admin_urls %}
+{% comment %}
+  Replaces the "Action: [dropdown] Go" bar with buttons.
+  Add is a link. Edit / Delete are admin actions: each button posts index=N, which tells Django to run
+  the Nth hidden "action" input – the same mechanism the built-in Go button uses.
+{% endcomment %}
+<div class="actions rh-actions">
+  {% block actions %}
+    {% if has_add_permission %}
+      <a class="button rh-btn rh-add" href="{% url cl.opts|admin_urlname:'add' %}">Add</a>
+    {% endif %}
+    {% for value, label in action_form.fields.action.choices %}{% if value %}<input type="hidden" name="action" value="{{ value }}">{% endif %}{% endfor %}
+    {% for value, label in action_form.fields.action.choices %}{% if value %}
+      <button type="submit" class="button rh-btn{% if value == 'delete_selected' %} rh-danger{% endif %}"
+              name="index" value="{{ forloop.counter0|add:-1 }}"
+              title="{% if value == 'edit_selected' %}Tick one row, then Edit{% else %}Tick the rows to {{ label|lower }}{% endif %}">{{ label }}</button>
+    {% endif %}{% endfor %}
+    {% block actions-counter %}
+    {% if actions_selection_counter %}
+        <span class="action-counter" data-actions-icnt="{{ cl.result_list|length }}">{{ selection_note }}</span>
+        {% if cl.result_count != cl.result_list|length %}
+        <span class="all hidden">{{ selection_note_all }}</span>
+        <span class="question hidden">
+            <a role="button" href="#" title="{% translate "Click here to select the objects across all pages" %}">{% blocktranslate with cl.result_count as total_count %}Select all {{ total_count }} {{ module_name }}{% endblocktranslate %}</a>
+        </span>
+        <span class="clear hidden"><a role="button" href="#">{% translate "Clear selection" %}</a></span>
+        {% endif %}
+    {% endif %}
+    {% endblock %}
+  {% endblock %}
+</div>

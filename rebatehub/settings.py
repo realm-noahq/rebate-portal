@@ -49,6 +49,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'master.middleware.DemoUserMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'simple_history.middleware.HistoryRequestMiddleware',
@@ -59,7 +60,7 @@ ROOT_URLCONF = 'rebatehub.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -126,6 +127,8 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Demo mode: no login - every request runs as a built-in "demo" user (see master/middleware.py).
+# Set REBATEHUB_DEMO_MODE=0 when the company platform provides sign-in.
+REBATEHUB_DEMO_MODE = os.environ.get('REBATEHUB_DEMO_MODE', '1') != '0'
 LOGIN_URL = 'admin:login'
-LOGIN_REDIRECT_URL = 'master:overview'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

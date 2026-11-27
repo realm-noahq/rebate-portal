@@ -1,0 +1,31 @@
+/* Rebate Hub tweaks on top of the Django admin look. */
+.rh-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.rh-nav a { color: var(--header-link-color); padding: 4px 10px; border-radius: 6px; opacity: .85; }
+.rh-nav a:hover, .rh-nav a.on { opacity: 1; background: rgba(255, 255, 255, .14); text-decoration: none; }
+.rh-nav .theme-toggle { margin-left: 8px; }
+
+.rh-back {
+  display: inline-block; margin: 0 0 12px; padding: 6px 12px; border-radius: 6px;
+  border: 1px solid var(--hairline-color); background: var(--darkened-bg); color: var(--link-fg);
+  font-weight: 600;
+}
+.rh-back:hover { text-decoration: none; background: var(--selected-bg); }
+
+/* Add / Edit / Delete buttons replace the action dropdown; hide the duplicate "Add X +" button.
+   Django hides the button bar on an empty list, so keep "Add X +" visible then. */
+.change-list #content-main:has(.rh-actions) .object-tools { display: none; }
+/* "#changelist" keeps these ahead of Django's changelists.css, which loads after this file. */
+#changelist .actions.rh-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#changelist .actions.rh-actions .rh-btn {
+  margin: 0; padding: 0 18px; height: 30px; line-height: 28px; min-width: 70px; text-align: center;
+  font-size: 0.8125rem; font-weight: 600; border-radius: 6px; box-shadow: none; cursor: pointer;
+  background: var(--button-bg); color: var(--button-fg); border: 1px solid var(--button-bg);
+}
+#changelist .actions.rh-actions .rh-btn:hover, #changelist .actions.rh-actions .rh-btn:focus {
+  background: var(--button-hover-bg); border-color: var(--button-hover-bg); text-decoration: none;
+}
+#changelist .actions.rh-actions .rh-add { background: var(--default-button-bg); border-color: var(--default-button-bg); }
+#changelist .actions.rh-actions .rh-add:hover { background: var(--default-button-hover-bg); border-color: var(--default-button-hover-bg); }
+#changelist .actions.rh-actions .rh-danger { background: var(--delete-button-bg); border-color: var(--delete-button-bg); }
+#changelist .actions.rh-actions .rh-danger:hover { background: var(--delete-button-hover-bg); border-color: var(--delete-button-hover-bg); }
+#changelist .actions.rh-actions .action-counter { margin-left: 8px; }

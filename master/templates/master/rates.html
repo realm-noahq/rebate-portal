@@ -4,46 +4,11 @@
 <div class="page-head">
   <div>
     <h1>Rates</h1>
-    <p class="sub">Lines by platform and fund, rate changes (rate card and ad hoc), {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
+    <p class="sub">Rate changes (rate card and ad hoc), with lines by platform and rates by group for reference, {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
   </div>
   <form class="filters">
     {% include "master/_period.html" %}
   </form>
-</div>
-
-<div class="panel">
-  <h2>By platform</h2>
-  <p class="sub">Fund columns count active lines. Click a platform or a count to see its lines.</p>
-  <div class="scroll-x">
-  <table>
-    <thead><tr>
-      <th>Platform</th>
-      {% for f in funds %}<th class="num" title="{{ f.name }}">{{ f.short_name|default:f.code }}</th>{% endfor %}
-      <th class="num sep">Active</th><th class="num">Removed</th><th class="num">Not started</th><th class="num">Total</th>
-      <th class="num">Overrides</th><th class="num">Attention</th></tr></thead>
-    <tbody>
-    {% for r in platform_rows %}
-      <tr>
-        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&{{ period_qs }}"><b>{{ r.platform }}</b></a>
-          <div class="cell-sub">{{ r.platform.get_data_source_display }}</div></td>
-        {% for n in r.fund_counts %}{% with f=funds|index:forloop.counter0 %}
-          <td class="num">{% if n %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ f.id }}&{{ period_qs }}">{{ n }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
-        {% endwith %}{% endfor %}
-        <td class="num sep"><b>{{ r.active }}</b></td><td class="num">{{ r.removed }}</td><td class="num">{{ r.not_started }}</td>
-        <td class="num">{{ r.total }}</td><td class="num">{{ r.overrides|default:"–" }}</td>
-        <td class="num">{% if r.attention %}<span class="pill err">{{ r.attention }}</span>{% else %}–{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-    <tfoot><tr>
-      <td><b>Total</b></td>
-      {% for n in platform_totals.fund_counts %}<td class="num"><b>{{ n }}</b></td>{% endfor %}
-      <td class="num sep"><b>{{ platform_totals.active }}</b></td><td class="num"><b>{{ platform_totals.removed }}</b></td>
-      <td class="num"><b>{{ platform_totals.not_started }}</b></td><td class="num"><b>{{ platform_totals.total }}</b></td>
-      <td class="num"><b>{{ platform_totals.overrides }}</b></td><td class="num"><b>{{ platform_totals.attention }}</b></td>
-    </tr></tfoot>
-  </table>
-  </div>
 </div>
 
 <div class="panel" id="changes">
@@ -127,6 +92,41 @@
   if (pick) pick.click();
 })();
 </script>
+
+<details class="panel" id="platforms">
+  <summary><span class="check-title">By platform</span> <span class="pill muted">{{ platform_rows|length }} platforms</span></summary>
+  <p class="sub">Fund columns count active lines. Click a platform or a count to see its lines.</p>
+  <div class="scroll-x">
+  <table>
+    <thead><tr>
+      <th>Platform</th>
+      {% for f in funds %}<th class="num" title="{{ f.name }}">{{ f.short_name|default:f.code }}</th>{% endfor %}
+      <th class="num sep">Active</th><th class="num">Removed</th><th class="num">Not started</th><th class="num">Total</th>
+      <th class="num">Overrides</th><th class="num">Attention</th></tr></thead>
+    <tbody>
+    {% for r in platform_rows %}
+      <tr>
+        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&{{ period_qs }}"><b>{{ r.platform }}</b></a>
+          <div class="cell-sub">{{ r.platform.get_data_source_display }}</div></td>
+        {% for n in r.fund_counts %}{% with f=funds|index:forloop.counter0 %}
+          <td class="num">{% if n %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ f.id }}&{{ period_qs }}">{{ n }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        {% endwith %}{% endfor %}
+        <td class="num sep"><b>{{ r.active }}</b></td><td class="num">{{ r.removed }}</td><td class="num">{{ r.not_started }}</td>
+        <td class="num">{{ r.total }}</td><td class="num">{{ r.overrides|default:"–" }}</td>
+        <td class="num">{% if r.attention %}<span class="pill err">{{ r.attention }}</span>{% else %}–{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr>
+      <td><b>Total</b></td>
+      {% for n in platform_totals.fund_counts %}<td class="num"><b>{{ n }}</b></td>{% endfor %}
+      <td class="num sep"><b>{{ platform_totals.active }}</b></td><td class="num"><b>{{ platform_totals.removed }}</b></td>
+      <td class="num"><b>{{ platform_totals.not_started }}</b></td><td class="num"><b>{{ platform_totals.total }}</b></td>
+      <td class="num"><b>{{ platform_totals.overrides }}</b></td><td class="num"><b>{{ platform_totals.attention }}</b></td>
+    </tr></tfoot>
+  </table>
+  </div>
+</details>
 
 <details class="panel" id="groups">
   <summary><span class="check-title">Current rates by rebate group</span> <span class="pill muted">{{ group_rows|length }} groups</span></summary>

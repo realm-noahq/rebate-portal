@@ -596,3 +596,36 @@ class QuarterRateRecordTests(TestCase):
         page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
         self.assertContains(page, "Not saved")
         self.assertContains(page, "Save rate record")
+
+
+class DealerGroupCleaningTests(TestCase):
+    def test_clean_dealer_group(self):
+        from .dealer import add_details_to_note, clean_dealer_group, details_note, needs_cleaning
+        cases = {
+            "Koda Capital Pty Ltd ABN 65 166 491 961": "Koda Capital Pty Ltd",
+            "Genium Investment Partners Pty Ltd (ABN 13 165 099 785)": "Genium Investment Partners Pty Ltd",
+            "Ironbark Managed Portfolios 5\nARSN 639 337 778": "Ironbark Managed Portfolios 5",
+            "Evidentia\nGroup Pty\nLtd (ABN\n39 626 048\n520)": "Evidentia Group Pty Ltd",
+            "Link Wealth Group Pty Ltd\nABN: 98 157 712 055\nACN: 157 712 055": "Link Wealth Group Pty Ltd",
+            # licensee first: the adviser firm is kept
+            "Evidentia Group Pty Ltd\nABN 39 626 048 520 AFSL 511802\nHalpin Wealth Partners Pty Ltd ABN 72 633 241 068 AFSL 517210":
+                "Halpin Wealth Partners Pty Ltd",
+            "Navegar Managed Portfolios\n(Asset consultant – Evidentia)": "Navegar Managed Portfolios",
+            "Plain Name Pty Ltd": "Plain Name Pty Ltd",
+            "": "",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(clean_dealer_group(raw), want, raw)
+        self.assertFalse(needs_cleaning("Plain Name Pty Ltd"))
+        self.assertEqual(details_note("Koda Capital Pty Ltd\nABN 65 166 491 961"),
+                         "Dealer group details: Koda Capital Pty Ltd / ABN 65 166 491 961")
+        note = add_details_to_note("Existing note", "Koda Capital Pty Ltd ABN 65 166 491 961")
+        self.assertEqual(note, "Existing note\nDealer group details: Koda Capital Pty Ltd ABN 65 166 491 961")
+        self.assertEqual(add_details_to_note(note, "Koda Capital Pty Ltd ABN 65 166 491 961"), note)  # not twice
+
+    def test_search_finds_an_abn_in_the_note(self):
+        RateEngineTests.setUpTestData.__func__(self.__class__)
+        RebateLine.objects.filter(row_id="R0001").update(
+            dealer_group="Koda Capital Pty Ltd", note="Dealer group details: Koda Capital Pty Ltd ABN 65 166 491 961")
+        page = self.client.get(reverse("master:lines") + "?search=65+166+491&status=")
+        self.assertEqual([r.line.row_id for r in page.context["results"]], ["R0001"])

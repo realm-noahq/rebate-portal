@@ -107,7 +107,8 @@ class RebateLine(models.Model):
     fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="lines")
     platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="lines")
     group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="lines", null=True, blank=True)
-    dealer_group = models.CharField("Dealer group / investment manager", max_length=300, blank=True)
+    dealer_group = models.CharField("Dealer group / investment manager", max_length=300, blank=True,
+                                    help_text="Company name only. Put ABN / ACN / AFSL numbers in the Note.")
     managed_account_series = models.CharField(max_length=200, blank=True)
     managed_portfolio = models.CharField(max_length=200, blank=True)
     portfolio_code = models.CharField(max_length=60, blank=True, db_index=True)

@@ -9,15 +9,13 @@ from django.db.models import Count
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .forms import AdhocChangeForm, RateChangeForm
-from .models import (AdhocChange, CodeMapping, Fund, Platform, QuarterSnapshot, RateCardEntry, RateChange,
-                     RateOverride, RebateGroup, RebateLine)
-from .records import changes_since, save_record
+from .models import (AdhocChange, CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateOverride, RebateGroup,
+                     RebateLine)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
 
 
@@ -579,13 +577,6 @@ def _quarter_rows(year, q):
 def quarter(request):
     period = _period(request)
     year, q = period["year"], period["q"]
-    if request.method == "POST" and request.POST.get("action") == "save_record":
-        snap = save_record(year, q, user=request.user.get_username(), note=request.POST.get("note", "").strip())
-        n = snap.rates.values("row_id").distinct().count()
-        messages.success(request, f"Saved the {year} Q{q} rate record: {n} line{'s' if n != 1 else ''}.")
-        return redirect(f"{reverse('master:quarter')}?year={year}&q={q}#records")
-    if request.GET.get("record") and request.GET.get("format") == "xlsx":
-        return _record_xlsx(get_object_or_404(QuarterSnapshot, pk=request.GET["record"]))
     start, end, rows = _quarter_rows(year, q)
     if request.GET.get("format") == "xlsx":
         head = ["Fund", "APIR code", "Rebate Period", "Platform", "Group", "Rebate rate (%)", "Status",
@@ -598,25 +589,8 @@ def quarter(request):
         return _xlsx_response(f"Rebate tracker lines {year} Q{q}.xlsx",
                               [("Dashboard", head, data), ("Master data", lines_head, lines_rows)],
                               percent_cols={"Dashboard": [6]}, rate_cols={"Master data": [15, 16, 17]})
-    records = list(QuarterSnapshot.objects.filter(year=year, quarter=q).annotate(
-        n_lines=Count("rates__row_id", distinct=True), n_rows=Count("rates")).order_by("-taken_at", "-id"))
-    changed = changes_since(records[0]) if records else []
     return render(request, "master/quarter.html", {**period, "start": start, "end": end, "rows": rows,
-                                                   "n_notes": sum(1 for r in rows if r["note"]),
-                                                   "records": records, "changed": changed})
-
-
-def _record_xlsx(snap):
-    head = ["Row ID", "APIR code", "Fund", "Platform", "Rebate group", "Dealer group", "Managed portfolio",
-            "Portfolio code", "From", "To", "Days", "Rate", "Rate (bps)", "Source"]
-    data = [[r.row_id, r.fund, r.fund_name, r.platform, r.rebate_group, r.dealer_group, r.managed_portfolio,
-             r.portfolio_code, r.from_date, r.to_date, r.days, r.rate,
-             None if r.rate is None else round(float(r.rate) * 10000, 4), r.source]
-            for r in snap.rates.all()]
-    about = [["Quarter", f"{snap.year} Q{snap.quarter}"], ["Saved at", f"{timezone.localtime(snap.taken_at):%d %b %Y %H:%M}"],
-             ["Saved by", snap.taken_by], ["Note", snap.note]]
-    return _xlsx_response(f"Rate record {snap.year} Q{snap.quarter} saved {timezone.localtime(snap.taken_at):%Y-%m-%d %H%M}.xlsx",
-                          [("Rates", head, data), ("About", ["Field", "Value"], about)], rate_cols={"Rates": [12]})
+                                                   "n_notes": sum(1 for r in rows if r["note"])})
 
 
 def _xlsx_response(filename, sheets, percent_cols=None, rate_cols=None):

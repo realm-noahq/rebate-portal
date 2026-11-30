@@ -36,7 +36,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 | Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. |
 | Rates | Rate card as a grid of group × fund (bps), with platform exceptions, recent changes and overrides. |
 | Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
-| Quarter set-up | One row per platform × fund × group live in the quarter, with the quarter-end rate and a note when the rate changes mid-quarter. **Download Excel** gives the tracker's Dashboard columns. **Rate records** at the bottom: see below. |
+| Quarter set-up | One row per platform × fund × group live in the quarter, with the quarter-end rate and a note when the rate changes mid-quarter. **Download Excel** gives the tracker's Dashboard columns. |
 | Edit data | Add or edit lines, rate card entries, overrides, groups, platforms, code mappings and the rate change register. Every change is recorded (History button on each record). |
 
 ## Rules (same as v6)
@@ -49,26 +49,18 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 * **Rate change register:** log each agreed change and add a row per platform (notified → confirmed → seen in data),
   so you can see which platforms still need chasing.
 
-## Quarter rate records (track record)
-
-On **Quarter set-up**, **Save rate record** keeps every line's rate for the quarter, split where a rate changed
-mid-quarter, exactly as the app works it out at that moment. Save one when the quarter closes.
-
-* A record never changes. If a rate is back-dated later, the record still shows what was used, and the page warns
-  which lines no longer match it.
-* Saving again adds a new record and keeps the earlier ones. Each record can be downloaded to Excel.
-* Names (fund, platform, group) are copied into the record, so renaming one later doesn't change old records.
-
 ## Reading the data from Excel / Power BI
 
 The rate is not a column on the master lines: it is worked out from the rate card and overrides. For tools that
-connect straight to the database there are read-only views:
+connect straight to the database there is a read-only function and view:
 
-| Name | Database | What it gives |
-|---|---|---|
-| `vw_quarter_rates` | any | The latest saved rate record for each quarter: one row per line (and per rate, if it changed mid-quarter). `saved_at_utc` is in UTC. |
-| `dbo.line_rates('2026-10-01')` | SQL Server | Every master line with its status, card rate, override, applied rate and bps on the date given, worked out live with the same rules as the app. |
-| `vw_line_rates_today` | SQL Server | `dbo.line_rates` for today. |
+| Name | What it gives |
+|---|---|
+| `dbo.line_rates('2026-10-01')` | Every master line with its status, card rate, override, applied rate and bps on the date given, worked out live with the same rules as the app. |
+| `vw_line_rates_today` | `dbo.line_rates` for today. |
+
+These are created on SQL Server only (SQLite has no table functions). For a past quarter, pass its first or last
+day. Back-dated changes are visible in each record's History in the app.
 
 Rates are decimals (0.0004 = 4 bps); the `bps` columns are already × 10,000. The function copies the app's rules in
 `master/rates.py`. If either one changes, run `manage.py check_rate_function` against SQL Server: it compares the

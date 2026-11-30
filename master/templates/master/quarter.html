@@ -16,11 +16,6 @@
 <div class="grid kpis">
   <div class="kpi"><div class="n">{{ rows|length }}</div><div class="l">Tracker rows</div></div>
   <div class="kpi {% if n_notes %}alert{% endif %}"><div class="n">{{ n_notes }}</div><div class="l">Rows with a note (rate change, mixed rates…)</div></div>
-  <a class="kpi {% if not records %}warn{% elif changed %}alert{% else %}good{% endif %}" href="#records">
-    <div class="n">{% if records %}{{ records.0.taken_at|date:"j M Y" }}{% else %}Not saved{% endif %}</div>
-    <div class="l">Rate record</div>
-    <div class="m">{% if changed %}{{ changed|length }} line{{ changed|length|pluralize }} changed since it was saved{% elif records %}Matches today's figures{% else %}Save it when the quarter closes{% endif %}</div>
-  </a>
 </div>
 
 <div class="panel">
@@ -39,35 +34,4 @@
 </div>
 </div>
 
-<div class="panel" id="records">
-  <div class="panel-head">
-    <h2>Rate records · {{ year }} Q{{ q }}</h2>
-    <form method="post" class="head-actions record-form" action="?year={{ year }}&amp;q={{ q }}"
-          onsubmit="return confirm('Save a rate record for {{ year }} Q{{ q }}? It keeps every line's rate for the quarter and can't be changed afterwards.{% if records %} Earlier records are kept too.{% endif %}')">
-      {% csrf_token %}<input type="hidden" name="action" value="save_record">
-      <input type="text" name="note" maxlength="500" placeholder="Note (optional), e.g. Quarter close">
-      <button class="btn">Save rate record</button>
-    </form>
-  </div>
-  <p class="sub">A rate record keeps every line's rate for the quarter (split where a rate changed mid-quarter), as the app
-    works it out at the moment you save. It never changes afterwards, so you can always see what rates were used,
-    even if a rate is back-dated later. Saving again adds a new record and keeps the earlier ones.
-    Excel / Power BI can read the latest record for each quarter from the database view <code>vw_quarter_rates</code>.</p>
-  {% if changed %}<div class="msg warning">{{ changed|length }} line{{ changed|length|pluralize }} no longer match{{ changed|length|pluralize:"es," }}
-    the latest record – a rate or line changed after it was saved: {{ changed|slice:":15"|join:", " }}{% if changed|length > 15 %} …{% endif %}.
-    Save again if the record should include the change.</div>{% endif %}
-  {% if records %}
-  <table>
-    <thead><tr><th>Saved at</th><th>Saved by</th><th class="num">Lines</th><th class="num">Rows</th><th>Note</th><th></th></tr></thead>
-    <tbody>{% for r in records %}
-      <tr>
-        <td>{{ r.taken_at|date:"j M Y, H:i" }}{% if forloop.first %} <span class="pill ok">Latest</span>{% endif %}</td>
-        <td>{{ r.taken_by|default:"–" }}</td><td class="num">{{ r.n_lines }}</td><td class="num">{{ r.n_rows }}</td>
-        <td>{{ r.note }}</td>
-        <td class="num"><a class="btn ghost" href="?year={{ year }}&amp;q={{ q }}&amp;record={{ r.pk }}&amp;format=xlsx">Download Excel</a></td>
-      </tr>
-    {% endfor %}</tbody>
-  </table>
-  {% else %}<p class="muted">No rate record saved for {{ year }} Q{{ q }} yet.</p>{% endif %}
-</div>
 {% endblock %}

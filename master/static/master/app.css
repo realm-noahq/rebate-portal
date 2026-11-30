@@ -170,3 +170,4 @@ td.jump .btn + .btn { margin-left: 6px; }
 .kpi.good .n { color: var(--ok); }
 .countdown { display: inline-block; margin: 4px 0 0; padding: 4px 12px; border-radius: 99px;
   background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 700; }
+form.filters.busy { opacity: .6; pointer-events: none; transition: opacity .15s; }  /* while a filter reloads the page */

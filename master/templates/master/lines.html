@@ -27,7 +27,6 @@
     <option value="override" {% if f.check == 'override' %}selected{% endif %}>Overrides only</option>
     <option value="new" {% if f.check == 'new' %}selected{% endif %}>New this quarter</option></select></label>
   <label>Search <input type="search" name="search" value="{{ f.search }}" placeholder="portfolio, code, client…"></label>
-  <button class="btn">Filter</button>
   {% if filtered %}<a class="clear-filters" href="{% url 'master:lines' %}" title="Back to all active lines">&times; Clear filters</a>{% endif %}
 </form>
 

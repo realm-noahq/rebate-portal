@@ -1,0 +1,4 @@
+# Extra packages for running Rebate Portal on SQL Server (pip install -r requirements-sqlserver.txt)
+-r requirements.txt
+mssql-django==2.0.0
+pyodbc==5.5.0

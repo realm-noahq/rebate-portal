@@ -85,6 +85,21 @@ DATABASES = {
     }
 }
 
+# SQL Server: set REBATEHUB_DB_ENGINE=mssql plus the settings below (see README, "Moving to SQL Server").
+# Needs the packages in requirements-sqlserver.txt and Microsoft's ODBC Driver for SQL Server.
+if os.environ.get('REBATEHUB_DB_ENGINE') == 'mssql':
+    DATABASES['default'] = {
+        'ENGINE': 'mssql',
+        'NAME': os.environ.get('REBATEHUB_DB_NAME', 'RebatePortal'),
+        'HOST': os.environ.get('REBATEHUB_DB_HOST', r'(localdb)\MSSQLLocalDB'),
+        'USER': os.environ.get('REBATEHUB_DB_USER', ''),          # blank = Windows sign-in (trusted connection)
+        'PASSWORD': os.environ.get('REBATEHUB_DB_PASSWORD', ''),
+        'OPTIONS': {
+            'driver': os.environ.get('REBATEHUB_DB_DRIVER', 'ODBC Driver 17 for SQL Server'),
+            'extra_params': os.environ.get('REBATEHUB_DB_EXTRA', ''),   # e.g. Encrypt=yes;TrustServerCertificate=no
+        },
+    }
+
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators

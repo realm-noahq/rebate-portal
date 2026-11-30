@@ -171,3 +171,6 @@ td.jump .btn + .btn { margin-left: 6px; }
 .countdown { display: inline-block; margin: 4px 0 0; padding: 4px 12px; border-radius: 99px;
   background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 700; }
 form.filters.busy { opacity: .6; pointer-events: none; transition: opacity .15s; }  /* while a filter reloads the page */
+.record-form { align-items: center; }
+.record-form input[type=text] { width: 260px; padding: 5px 8px; border: 1px solid #cdd3dd; border-radius: 6px; font: inherit; }
+.panel p.sub code { background: var(--info-bg); padding: 0 4px; border-radius: 4px; font-size: 12px; }

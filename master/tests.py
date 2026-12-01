@@ -132,6 +132,18 @@ class PageTests(TestCase):
             html = page.content.decode()
             self.assertLess(html.index("master/theme.js"), html.index("</head>"), url)
 
+    def test_colour_tokens_are_not_self_referencing(self):
+        # a token defined as itself (--x: var(--x)) is ignored by browsers and silently loses its colour
+        import re
+        from django.contrib.staticfiles import finders
+        for name in ("master/app.css", "master/admin-extra.css"):
+            css = open(finders.find(name), encoding="utf-8").read()
+            self.assertEqual(re.findall(r"(--[\w-]+):\s*var\([,)]", css), [], name)
+
+    def test_platforms_have_no_data_source(self):
+        self.assertNotContains(self.client.get("/admin/master/platform/"), "Data source")
+        self.assertNotContains(self.client.get(f"/admin/master/platform/{self.hub.pk}/change/"), 'name="data_source"')
+
     def test_excel_exports(self):
         for name, params in (("lines", {"format": "xlsx"}), ("quarter", {"year": 2026, "q": 3, "format": "xlsx"})):
             resp = self.client.get(reverse(f"master:{name}"), params)

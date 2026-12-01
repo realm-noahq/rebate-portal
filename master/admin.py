@@ -180,8 +180,9 @@ class FundAdmin(BaseAdmin):
 
 @admin.register(Platform)
 class PlatformAdmin(BaseAdmin):
-    list_display = ["name", "display_name", "data_source", "contact", "line_count"]
+    list_display = ["name", "display_name", "contact", "line_count"]
     search_fields = ["name", "display_name"]
+    exclude = ["data_source"]   # how data arrived in the Excel process; not used by the app
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(n=Count("lines"))

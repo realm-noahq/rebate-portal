@@ -157,8 +157,7 @@
     <tbody>
     {% for r in platform_rows %}
       <tr>
-        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&{{ period_qs }}"><b>{{ r.platform }}</b></a>
-          <div class="cell-sub">{{ r.platform.get_data_source_display }}</div></td>
+        <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&{{ period_qs }}"><b>{{ r.platform }}</b></a></td>
         {% for n in r.fund_counts %}{% with f=funds|index:forloop.counter0 %}
           <td class="num">{% if n %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ f.id }}&{{ period_qs }}">{{ n }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
         {% endwith %}{% endfor %}

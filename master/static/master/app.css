@@ -177,15 +177,13 @@ form.filters.busy { opacity: .6; pointer-events: none; transition: opacity .15s;
         --st-done: #e2f4e9; --st-done-line: #8fcca8; }
 tr.trow { cursor: pointer; }
 tr.trow:hover td { background: #f3f6fb; }
-tr.trow.st-in_progress td { background: var(--st-progress); }
-tr.trow.st-eye_check td { background: var(--st-check); }
-tr.trow.st-complete td { background: var(--st-done); }
-tr.trow.st-in_progress:hover td, tr.trow.st-eye_check:hover td, tr.trow.st-complete:hover td { filter: brightness(.97); }
+/* the status colour is on the dropdown only, not the whole row */
 tr.trow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .status-select { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid #cdd3dd; background: #fff; cursor: pointer; }
-.status-select.st-in_progress { background: var(--st-progress); border-color: var(--st-progress-line); }
-.status-select.st-eye_check { background: var(--st-check); border-color: var(--st-check-line); }
-.status-select.st-complete { background: var(--st-done); border-color: var(--st-done-line); }
+.status-select.st-in_progress { background: var(--st-progress); border-color: var(--st-progress-line); color: #1d4f91; }
+.status-select.st-eye_check { background: var(--st-check); border-color: var(--st-check-line); color: #8a5300; }
+.status-select.st-complete { background: var(--st-done); border-color: var(--st-done-line); color: var(--ok); }
+.status-select option { background: #fff; color: var(--ink, #1f2937); }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; vertical-align: middle; border: 1px solid #cdd3dd; background: #fff; }
 .swatch.st-in_progress { background: var(--st-progress); border-color: var(--st-progress-line); }
 .swatch.st-eye_check { background: var(--st-check); border-color: var(--st-check-line); }

@@ -1,8 +1,11 @@
 /* Makes the Edit data screens (Django admin) look like the rest of Rebate Portal (see app.css). */
 
 :root {
+  color-scheme: light;
   --rh-bg: #f6f7f9; --rh-panel: #ffffff; --rh-text: #1d2433; --rh-muted: #5d6779; --rh-line: #e2e5eb;
   --rh-navy: #1f3864; --rh-navy-hover: #2a4a80; --rh-accent: #2f6fd6;
+  --rh-header: #1f3864; --rh-field: #ffffff; --rh-field-line: #cdd3dd; --rh-head-bg: #fafbfc; --rh-hover: #fafbfd;
+  --rh-soft: #e8edf6; --rh-selected: #eef3fb; --rh-err: #b42318; --rh-err-bg: #fdecea; --rh-shadow: rgba(16, 24, 40, .18);
 
   /* Django admin colour variables, mapped to the app palette */
   --primary: var(--rh-navy);
@@ -25,14 +28,14 @@
   --link-hover-color: var(--rh-navy);
   --link-selected-fg: var(--rh-navy);
   --hairline-color: var(--rh-line);
-  --border-color: #cdd3dd;
-  --error-fg: #b42318;
+  --border-color: var(--rh-field-line);
+  --error-fg: var(--rh-err);
   --message-success-bg: #e7f6ee;
   --message-warning-bg: #fff4e0;
-  --message-error-bg: #fdecea;
-  --darkened-bg: #fafbfc;
+  --message-error-bg: var(--rh-err-bg);
+  --darkened-bg: var(--rh-head-bg);
   --selected-bg: #eef2f7;
-  --selected-row: #eef3fb;
+  --selected-row: var(--rh-selected);
   --button-fg: #fff;
   --button-bg: var(--rh-navy);
   --button-hover-bg: var(--rh-navy-hover);
@@ -52,7 +55,7 @@ html, body { background: var(--rh-bg); }
 body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh-text); }
 
 /* ---- top bar (same as app.css header.top) ---- */
-.rh-top { background: var(--rh-navy); color: #fff; }
+.rh-top { background: var(--rh-header); color: #fff; }
 .rh-wrap { max-width: 1400px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 24px; height: 52px; }
 /* ".rh-top a:link" beats the admin's general "a:link" colour */
 .rh-top a.rh-brand:link, .rh-top a.rh-brand:visited, .rh-top a.rh-brand:hover { font-weight: 600; font-size: 16px; color: #fff; text-decoration: none; }
@@ -68,9 +71,9 @@ body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh
 #content h2 { font-weight: 600; }
 .rh-back, .rh-back:visited {
   display: inline-block; margin: 0 0 14px; padding: 6px 14px; border-radius: 6px;
-  border: 1px solid var(--rh-navy); background: #fff; color: var(--rh-navy); font-weight: 600;
+  border: 1px solid var(--rh-navy); background: var(--rh-field); color: var(--rh-navy); font-weight: 600;
 }
-.rh-back:hover { text-decoration: none; background: #e8edf6; color: var(--rh-navy); }
+.rh-back:hover { text-decoration: none; background: var(--rh-soft); color: var(--rh-navy); }
 
 /* ---- panels: modules, lists, filters, forms ---- */
 .module, #changelist, #changelist-filter, .inline-group, .submit-row, #content-related .module {
@@ -80,7 +83,7 @@ body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh
 /* "#content" so these beat forms.css, which loads after this file */
 #content .module h2, #content .module caption, #content .inline-group h2,
 #content fieldset .fieldset-heading, #content fieldset .inline-heading, #content :not(.inline-related) .collapse summary {
-  background: #fafbfc; color: var(--rh-text); font-size: 14px; font-weight: 600; letter-spacing: 0;
+  background: var(--rh-head-bg); color: var(--rh-text); font-size: 14px; font-weight: 600; letter-spacing: 0;
   text-transform: none; padding: 10px 14px; border-bottom: 1px solid var(--rh-line);
 }
 .module caption a.section, .module caption a.section:visited { color: var(--rh-text); }
@@ -88,21 +91,21 @@ body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh
 #changelist .changelist-form-container { min-width: 0; }
 #changelist #toolbar { background: transparent; border: 0; padding: 0 0 10px; }
 #changelist-filter { margin-left: 16px; }
-#changelist-filter h2 { background: #fafbfc; color: var(--rh-text); text-transform: none; font-size: 14px; border-radius: 10px 10px 0 0; }
+#changelist-filter h2 { background: var(--rh-head-bg); color: var(--rh-text); text-transform: none; font-size: 14px; border-radius: 10px 10px 0 0; }
 #changelist-filter h3, #changelist-filter summary { font-weight: 600; color: var(--rh-text); }
 #changelist-filter li.selected a { color: var(--rh-navy); font-weight: 600; }
 
 table { border-color: var(--rh-line); }
-thead th, tfoot td, thead th a, thead th a:visited { background: #fafbfc; color: var(--rh-muted); }
+thead th, tfoot td, thead th a, thead th a:visited { background: var(--rh-head-bg); color: var(--rh-muted); }
 thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; font-weight: 600; border-bottom: 1px solid var(--rh-line); }
 td, th { border-bottom-color: var(--rh-line); font-size: 14px; }
-#result_list tbody tr:hover td, #result_list tbody tr:hover th { background: #fafbfd; }
+#result_list tbody tr:hover td, #result_list tbody tr:hover th { background: var(--rh-hover); }
 .paginator { border-top: 0; color: var(--rh-muted); }
 
 /* form fields */
 input[type=text], input[type=password], input[type=email], input[type=url], input[type=number], input[type=tel],
 input[type=search], textarea, select, .vTextField {
-  border: 1px solid #cdd3dd; border-radius: 6px; padding: 6px 8px; font-size: 14px; font-family: inherit;
+  border: 1px solid var(--rh-field-line); border-radius: 6px; padding: 6px 8px; font-size: 14px; font-family: inherit;
 }
 fieldset .form-row { border-bottom-color: var(--rh-line); padding: 12px 14px; }
 label, .aligned label { color: var(--rh-text); }
@@ -127,10 +130,10 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 #changelist .actions.rh-actions .rh-btn {
   margin: 0; padding: 0 18px; height: 32px; line-height: 30px; min-width: 70px; text-align: center;
   font-size: 14px; font-weight: 600; border-radius: 6px; box-shadow: none; cursor: pointer;
-  background: #fff; color: var(--rh-navy); border: 1px solid var(--rh-navy);
+  background: var(--rh-field); color: var(--rh-navy); border: 1px solid var(--rh-navy);
 }
 #changelist .actions.rh-actions .rh-btn:hover, #changelist .actions.rh-actions .rh-btn:focus {
-  background: #e8edf6; text-decoration: none;
+  background: var(--rh-soft); text-decoration: none;
 }
 #changelist .actions.rh-actions .rh-add, #changelist .actions.rh-actions .rh-add:visited { background: var(--rh-navy); color: #fff; }
 #changelist .actions.rh-actions .rh-add:hover { background: var(--rh-navy-hover); color: #fff; }
@@ -144,25 +147,25 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 .dashboard #content-main, .dashboard #content-related { float: none; width: auto; margin: 0; }
 .dashboard .module table { width: 100%; }
 .dashboard .module table th a { font-weight: 600; }
-#content-related .module h2 { background: #fafbfc; color: var(--rh-text); font-size: 14px; }
+#content-related .module h2 { background: var(--rh-head-bg); color: var(--rh-text); font-size: 14px; }
 #content-related h3 { color: var(--rh-muted); }
 @media (max-width: 900px) { .dashboard #content { grid-template-columns: 1fr; } }
 
 #changelist .actions.rh-actions .rh-hint { margin-left: auto; color: var(--rh-muted); font-size: 12px; }
 
 /* right-click menu on list rows */
-.rh-menu { position: fixed; z-index: 1000; min-width: 190px; background: #fff; border: 1px solid var(--rh-line);
-  border-radius: 8px; box-shadow: 0 10px 30px rgba(16, 24, 40, .18); padding: 4px; font-size: 14px; }
+.rh-menu { position: fixed; z-index: 1000; min-width: 190px; background: var(--rh-field); border: 1px solid var(--rh-line);
+  border-radius: 8px; box-shadow: 0 10px 30px var(--rh-shadow); padding: 4px; font-size: 14px; }
 .rh-menu[hidden] { display: none; }
 .rh-menu-head { padding: 6px 10px 4px; font-size: 12px; color: var(--rh-muted); max-width: 280px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rh-menu-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px;
   border-radius: 5px; font: inherit; color: var(--rh-text); cursor: pointer; }
-.rh-menu-item:hover, .rh-menu-item:focus { background: #e8edf6; outline: none; }
-.rh-menu-item.danger { color: #b42318; }
-.rh-menu-item.danger:hover, .rh-menu-item.danger:focus { background: #fdecea; }
+.rh-menu-item:hover, .rh-menu-item:focus { background: var(--rh-soft); outline: none; }
+.rh-menu-item.danger { color: var(--rh-err); }
+.rh-menu-item.danger:hover, .rh-menu-item.danger:focus { background: var(--rh-err-bg); }
 .rh-menu-sep { height: 1px; background: var(--rh-line); margin: 4px 2px; }
-#result_list tbody tr.rh-menu-row td, #result_list tbody tr.rh-menu-row th { background: #eef3fb; }
+#result_list tbody tr.rh-menu-row td, #result_list tbody tr.rh-menu-row th { background: var(--rh-selected); }
 
 /* Row ID on the line form: set by the system, shown as a greyed-out box */
 .field-row_id_display .readonly {
@@ -170,3 +173,36 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
   border-radius: 4px; background: var(--darkened-bg, #f2f2f2); color: var(--body-quiet-color, #666); cursor: not-allowed;
 }
 .field-row_id_display .assigned-hint { font-size: 11px; margin-left: 6px; color: var(--body-quiet-color, #888); font-style: italic; }
+
+/* ---- dark mode (switch in the top bar; see master/static/master/theme.js) ---- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --rh-bg: #0f141b; --rh-panel: #171d26; --rh-text: #e4e9f1; --rh-muted: #9aa4b5; --rh-line: #2a3341;
+  --rh-navy: #a9c1ee; --rh-navy-hover: #c4d5f5; --rh-accent: #74a6f7;
+  --rh-header: #111a2b; --rh-field: #1d2430; --rh-field-line: #3a4556; --rh-head-bg: #1b222d; --rh-hover: #1f2834;
+  --rh-soft: #1f2b40; --rh-selected: #22304a; --rh-err: #f28b7f; --rh-err-bg: #3b1915; --rh-shadow: rgba(0, 0, 0, .55);
+  --body-medium-color: #c3cad6;
+  --message-success-bg: #12301f; --message-warning-bg: #33270f;
+  --selected-bg: #1d2533;
+  --button-bg: #2f6fd6; --button-hover-bg: #4a82e0; --default-button-bg: #2f6fd6; --default-button-hover-bg: #4a82e0;
+  --object-tools-bg: #2f6fd6; --object-tools-hover-bg: #4a82e0;
+  --close-button-bg: #3a4556; --close-button-hover-bg: #4b5769;
+  --delete-button-bg: #b42318; --delete-button-hover-bg: #d0352a;
+  --link-hover-color: #a9c1ee; --link-selected-fg: #c4d5f5;
+}
+:root[data-theme="dark"] #changelist .actions.rh-actions .rh-add,
+:root[data-theme="dark"] #changelist .actions.rh-actions .rh-add:visited { background: #2f6fd6; }
+:root[data-theme="dark"] #changelist .actions.rh-actions .rh-add:hover { background: #4a82e0; }
+:root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea {
+  background: var(--rh-field); color: var(--rh-text); border-color: var(--rh-field-line); }
+
+/* ---- light / dark switch (same as app.css) ---- */
+.theme-toggle { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+  border: 1px solid rgba(255,255,255,.25); border-radius: 8px; background: transparent; color: #fff; cursor: pointer; padding: 0; }
+.theme-toggle:hover { background: rgba(255,255,255,.12); }
+.theme-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.theme-toggle .i-moon { fill: currentColor; stroke: none; }
+.theme-toggle .i-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .i-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .i-moon { display: none; }

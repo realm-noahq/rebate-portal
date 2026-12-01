@@ -123,6 +123,15 @@ class PageTests(TestCase):
         resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
         self.assertContains(resp, "Rate change in quarter: 3 bps → 4 bps from 01/08")
 
+    def test_theme_switch_on_every_page(self):
+        # light / dark switch at the top right of the app tabs and the Edit data pages; theme set in <head>
+        for url in (reverse("master:overview"), reverse("master:lines"), reverse("master:rates"),
+                    reverse("master:quarter"), reverse("master:add_lines"), "/admin/", "/admin/master/rebategroup/"):
+            page = self.client.get(url)
+            self.assertContains(page, 'class="theme-toggle"', count=1, msg_prefix=url)
+            html = page.content.decode()
+            self.assertLess(html.index("master/theme.js"), html.index("</head>"), url)
+
     def test_excel_exports(self):
         for name, params in (("lines", {"format": "xlsx"}), ("quarter", {"year": 2026, "q": 3, "format": "xlsx"})):
             resp = self.client.get(reverse(f"master:{name}"), params)

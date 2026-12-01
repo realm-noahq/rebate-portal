@@ -551,6 +551,9 @@ class DealerGroupCleaningTests(TestCase):
         for raw, want in cases.items():
             self.assertEqual(clean_dealer_group(raw), want, raw)
         self.assertFalse(needs_cleaning("Plain Name Pty Ltd"))
+        from .dealer import is_placeholder
+        self.assertTrue(is_placeholder(" Managed  portfolio "))
+        self.assertFalse(is_placeholder("Ironbark Managed Portfolios 5"))
         self.assertEqual(details_note("Koda Capital Pty Ltd\nABN 65 166 491 961"),
                          "Dealer group details: Koda Capital Pty Ltd / ABN 65 166 491 961")
         note = add_details_to_note("Existing note", "Koda Capital Pty Ltd ABN 65 166 491 961")

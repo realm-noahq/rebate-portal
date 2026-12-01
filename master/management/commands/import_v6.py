@@ -14,7 +14,7 @@ import openpyxl
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from master.dealer import add_details_to_note, clean_dealer_group, needs_cleaning
+from master.dealer import add_details_to_note, clean_dealer_group, is_placeholder, needs_cleaning
 from master.models import (DIRECT_CLIENTS_PLATFORM, AdhocChange, CodeMapping, DirectClient, Fund, Platform,
                            RateCardEntry, RateChange, RateOverride, RebateGroup, RebateLine)
 from master.rates import RateBook
@@ -192,6 +192,8 @@ class Command(BaseCommand):
                 managed_portfolio=txt(r[h["Managed Portfolio"]]), portfolio_code=txt(r[h["Portfolio Code"]]),
                 registered_scheme=txt(r[h["Registered Scheme"]]), start_date=as_date(r[h["Start Date"]]),
                 end_date=as_date(r[h["End Date"]]), note=txt(r[h["Note"]]))
+            if is_placeholder(line.dealer_group):   # "Managed Portfolio" is the line type, not a dealer
+                line.dealer_group = ""
             if needs_cleaning(line.dealer_group):   # company name only; ABN / AFSL text goes to the Note
                 line.note = add_details_to_note(line.note, line.dealer_group)
                 line.dealer_group = clean_dealer_group(line.dealer_group)

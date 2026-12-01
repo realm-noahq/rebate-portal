@@ -68,3 +68,11 @@ def add_details_to_note(note, text):
     if extra in (note or ""):
         return note
     return f"{note.rstrip()}\n{extra}" if (note or "").strip() else extra
+
+
+# words the workbook puts in the Dealer group column that describe the line type, not a dealer
+PLACEHOLDERS = {"managed portfolio"}
+
+
+def is_placeholder(text):
+    return _squash(text or "").lower() in PLACEHOLDERS

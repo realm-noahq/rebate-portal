@@ -101,17 +101,21 @@ class RebateLineAdmin(ReachedFromTabsMixin, BaseAdmin):
     inlines = [CodeMappingInline]
     list_per_page = 100
     fieldsets = [
-        (None, {"fields": ["row_id", "fund", "platform", "group"]}),
+        (None, {"fields": ["row_id_display", "fund", "platform", "group"]}),
         ("Portfolio / client", {"fields": ["dealer_group", "managed_account_series", "managed_portfolio",
                                            "portfolio_code", "registered_scheme"]}),
         ("Dates", {"fields": ["start_date", "end_date"]}),
         ("Other", {"fields": ["note", "direct_client"]}),
     ]
 
-    def get_changeform_initial_data(self, request):
-        data = super().get_changeform_initial_data(request)
-        data.setdefault("row_id", RebateLine.next_row_id())
-        return data
+    readonly_fields = ["row_id_display"]
+
+    @admin.display(description="Row ID")
+    def row_id_display(self, obj):
+        # set by the system: the next number when the line is first saved, never edited
+        if obj and obj.pk:
+            return obj.row_id
+        return format_html('{} <span class="assigned-hint">assigned when saved</span>', RebateLine.next_row_id())
 
     def changelist_view(self, request, extra_context=None):
         self._book = RateBook()

@@ -103,7 +103,8 @@ class DirectClient(models.Model):
 class RebateLine(models.Model):
     """One row of the master list: a fund held via a platform for a rebate group/portfolio."""
 
-    row_id = models.CharField("Row ID", max_length=12, unique=True)
+    row_id = models.CharField("Row ID", max_length=12, unique=True, editable=False,
+                              help_text="Assigned by the system when the line is first saved.")
     fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="lines")
     platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="lines")
     group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="lines", null=True, blank=True)
@@ -131,6 +132,11 @@ class RebateLine(models.Model):
     def clean(self):
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError({"end_date": "End date is before start date."})
+
+    def save(self, *args, **kwargs):
+        if not self.row_id:   # Row IDs are assigned by the system, in order
+            self.row_id = RebateLine.next_row_id()
+        super().save(*args, **kwargs)
 
     @staticmethod
     def next_row_id():

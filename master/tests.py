@@ -135,7 +135,16 @@ class PageTests(TestCase):
             self.assertContains(resp, "master/row-menu.js")
             self.assertNotContains(resp, "Delete selected")
         self.assertEqual(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/").status_code, 200)
-        self.assertContains(self.client.get("/admin/master/rebateline/add/"), 'value="R0003"')
+        # Row ID is set by the system: shown greyed out, not an input, on add and on edit
+        add = self.client.get("/admin/master/rebateline/add/")
+        self.assertContains(add, '<div class="readonly">R0003 <span class="assigned-hint">assigned when saved</span>')
+        self.assertNotContains(add, 'name="row_id"')
+        self.assertNotContains(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/"), 'name="row_id"')
+        self.client.post("/admin/master/rebateline/add/", {
+            "row_id": "R9999", "fund": self.stif.pk, "platform": self.hub.pk, "group": self.evi.pk,
+            **{f"code_mappings-{k}": v for k, v in
+               {"TOTAL_FORMS": 0, "INITIAL_FORMS": 0, "MIN_NUM_FORMS": 0, "MAX_NUM_FORMS": 1000}.items()}})
+        self.assertEqual(RebateLine.objects.latest("pk").row_id, "R0003")   # a posted row_id is ignored
         self.assertEqual(self.client.get("/admin/auth/user/").status_code, 404)
         # rate changes and overrides are handled on the Rates tab now
         self.assertEqual(self.client.get("/admin/master/ratechange/").status_code, 404)

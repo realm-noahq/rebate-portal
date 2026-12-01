@@ -163,3 +163,10 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 .rh-menu-item.danger:hover, .rh-menu-item.danger:focus { background: #fdecea; }
 .rh-menu-sep { height: 1px; background: var(--rh-line); margin: 4px 2px; }
 #result_list tbody tr.rh-menu-row td, #result_list tbody tr.rh-menu-row th { background: #eef3fb; }
+
+/* Row ID on the line form: set by the system, shown as a greyed-out box */
+.field-row_id_display .readonly {
+  display: inline-block; min-width: 180px; padding: 6px 10px; border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px; background: var(--darkened-bg, #f2f2f2); color: var(--body-quiet-color, #666); cursor: not-allowed;
+}
+.field-row_id_display .assigned-hint { font-size: 11px; margin-left: 6px; color: var(--body-quiet-color, #888); font-style: italic; }

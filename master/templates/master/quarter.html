@@ -13,10 +13,10 @@
 </div>
 
 <div class="grid kpis status-kpis">
-  <a class="kpi {% if not f.status %}on{% endif %}" href="?{{ status_qs }}"><div class="n">{{ shown_before_status }}</div>
-    <div class="l">{% if shown_before_status == total %}All rows{% else %}Rows matching ({{ total }} in quarter){% endif %}</div></a>
+  {# click a box to show only that status; click it again to show every status #}
   {% for code, label, n in status_counts %}
-  <a class="kpi {% if f.status == code %}on{% endif %}" href="?{{ status_qs }}&amp;status={{ code }}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></a>
+  <a class="kpi {% if f.status == code %}on{% endif %}" href="?{{ status_qs }}{% if f.status != code %}&amp;status={{ code }}{% endif %}"
+     title="{% if f.status == code %}Show every status{% else %}Show only {{ label }}{% endif %}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></a>
   {% endfor %}
 </div>
 

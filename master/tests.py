@@ -601,7 +601,13 @@ class QuarterTrackerTests(TestCase):
     def test_page_lists_every_combination_with_status_and_platform_link(self):
         page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
         self.assertEqual(len(page.context["rows"]), 2)   # Hub and Netwealth, STIF, Evidentia
-        self.assertContains(page, "Not yet start", count=4)   # 2 rows' dropdowns, the status box, the Status filter
+        # 2 rows' dropdowns, the status box and its tooltip, the Status filter
+        self.assertContains(page, "Not yet start", count=5)
+        # four status boxes, no "All rows" box; a selected box clicks back to every status
+        self.assertNotContains(page, "All rows")
+        self.assertContains(page, 'href="?year=2026&amp;q=3&amp;status=not_started"')
+        page = self.client.get(reverse("master:quarter") + "?year=2026&q=3&status=not_started")
+        self.assertContains(page, '<a class="kpi on" href="?year=2026&amp;q=3"\n     title="Show every status">')
         self.assertContains(page, f'?platform={self.hub.pk}&amp;year=2026&amp;q=3')
         self.assertNotContains(page, "<th>Note</th>")
         self.assertEqual([c for c, _, n in page.context["status_counts"] if n], ["not_started"])

@@ -630,13 +630,12 @@ def quarter(request):
             return any(t in (x or "").lower() for x in text)
         rows = [r for r in rows if hit(r)]
     counts = Counter(r["status"] for r in rows)
-    shown_before_status = len(rows)
     if f["status"] in STATUS_LABEL:
         rows = [r for r in rows if r["status"] == f["status"]]
     keep = {k: v for k, v in f.items() if v and k != "status"}
     return render(request, "master/quarter.html", {
         **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES, "f": f,
-        "total": total, "shown_before_status": shown_before_status,
+        "total": total,
         "filtered": any(f.values()) or (period["year"], period["q"]) != current_quarter(),
         "status_qs": urlencode({**keep, "year": year, "q": q}),
         "platforms": Platform.objects.all(), "funds": Fund.objects.all(), "groups": RebateGroup.objects.all(),

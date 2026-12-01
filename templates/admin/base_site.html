@@ -4,7 +4,7 @@
 
 {# Light theme only, like the rest of the app (drops the admin's dark mode and theme switcher). #}
 {% block dark-mode-vars %}{% endblock %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'master/admin-extra.css' %}">{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% vstatic 'master/admin-extra.css' %}">{% endblock %}
 
 {# Same top bar as the other tabs. #}
 {% block header %}
@@ -23,7 +23,7 @@
 {% endblock %}
 
 {# Right-click menu on list rows (Edit / View history / Delete / Add new). #}
-{% block extrabody %}{{ block.super }}{% if cl %}<script src="{% static 'master/row-menu.js' %}" defer></script>{% endif %}{% endblock %}
+{% block extrabody %}{{ block.super }}{% if cl %}<script src="{% vstatic 'master/row-menu.js' %}" defer></script>{% endif %}{% endblock %}
 
 {# The Back button replaces the breadcrumb trail. #}
 {% block nav-breadcrumbs %}{% endblock %}

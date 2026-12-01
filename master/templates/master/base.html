@@ -1,10 +1,10 @@
-{% load static %}<!doctype html>
+{% load static rebate %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Rebate Portal{% endblock %} · Rebate Portal</title>
-  <link rel="stylesheet" href="{% static 'master/app.css' %}">
+  <link rel="stylesheet" href="{% vstatic 'master/app.css' %}">
 </head>
 <body>
 <header class="top">
@@ -25,6 +25,6 @@
 {% block messages %}{% if messages %}<ul class="messages toast" onclick="this.remove()" title="Click to close">{% for m in messages %}<li class="msg {{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}{% endblock %}
 {% block content %}{% endblock %}
 </main>
-<script src="{% static 'master/filters.js' %}"></script>
+<script src="{% vstatic 'master/filters.js' %}"></script>
 </body>
 </html>

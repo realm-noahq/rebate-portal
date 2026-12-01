@@ -1,51 +1,65 @@
 {% load rebate %}{# Pop-up for one Quarter set-up row; loaded into #row-dialog by quarter.html #}
-<div class="modal-head">
+<header class="pop-head">
   <div>
-    <h2>{{ r.platform.name }} · {{ r.fund.short_name|default:r.fund.code }} · {{ r.group|default:"No rebate group" }}</h2>
-    <p class="sub" style="margin:2px 0 0">{{ year }} Q{{ q }} ({{ r.start|date:"j M" }} – {{ r.end|date:"j M Y" }}) · APIR {{ r.fund.code }}</p>
+    <div class="pop-kicker">{{ year }} Q{{ q }} · {{ r.start|date:"j M" }} – {{ r.end|date:"j M Y" }}</div>
+    <h2>{{ r.group|default:"No rebate group" }}</h2>
+    <div class="pop-chips">
+      <span class="chip">{{ r.platform.name }}</span>
+      <span class="chip">{{ r.fund.short_name|default:r.fund.code }} · {{ r.fund.code }}</span>
+    </div>
   </div>
   <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+</header>
+
+<div class="pop-stats">
+  <div class="stat"><span class="lbl">Rate at quarter end</span>
+    <span class="val">{% if r.rate is not None %}{{ r.rate|bps }} <small>bps</small>{% else %}–{% endif %}</span></div>
+  <div class="stat"><span class="lbl">Master lines</span><span class="val">{{ r.lines }}</span></div>
+  <div class="stat grow"><span class="lbl">Status</span>
+    <div class="status-seg" role="radiogroup" aria-label="Status">
+      {% for code, label in statuses %}<button type="button" role="radio" data-set-status="{{ code }}"
+        class="st-{{ code }}{% if code == r.status %} on{% endif %}" aria-checked="{% if code == r.status %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}
+    </div></div>
 </div>
 
-<div class="facts">
-  <div><span class="lbl">Rate at quarter end</span><b>{% if r.rate is not None %}{{ r.rate|bps }} bps{% else %}–{% endif %}</b></div>
-  <div><span class="lbl">Master lines</span><b>{{ r.lines }}</b></div>
-  <div><span class="lbl">Status</span>
-    <select class="status-select st-{{ r.status }}" data-status aria-label="Status">
-      {% for code, label in statuses %}<option value="{{ code }}" {% if code == r.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></div>
+{% if r.flags %}<div class="pop-flags"><b>⚑ Worth checking</b><ul>{% for f in r.flags %}<li>{{ f }}</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="pop-cols">
+  <section class="pop-card">
+    <h3>Progress {% if progress %}<span class="count">{{ progress|length }}</span>{% endif %}</h3>
+    <form data-action="progress" class="composer">
+      <textarea name="text" rows="2" placeholder="What's been done? e.g. Data received from the platform" required></textarea>
+      <div class="composer-foot"><span class="hint">Saved with today's date and your name</span><button class="btn">Add update</button></div>
+    </form>
+    <ol class="timeline">
+      {% for p in progress %}<li><div class="when">{{ p.created_at|date:"j M Y, H:i" }}{% if p.created_by %} · {{ p.created_by }}{% endif %}</div>
+        <div class="what">{{ p.text|linebreaksbr }}</div></li>
+      {% empty %}<li class="empty">No updates yet.</li>{% endfor %}
+    </ol>
+  </section>
+  <section class="pop-card">
+    <h3>Note</h3>
+    <form data-action="note" class="composer">
+      <textarea name="note" rows="7" placeholder="Anything to remember about this row this quarter">{{ note }}</textarea>
+      <div class="composer-foot"><span class="hint">For {{ year }} Q{{ q }} only</span><button class="btn ghost">Save note</button></div>
+    </form>
+  </section>
 </div>
 
-{% if r.flags %}<div class="msg warning flags"><b>Worth checking</b><ul>{% for f in r.flags %}<li>{{ f }}</li>{% endfor %}</ul></div>{% endif %}
-
-<h3 class="pop-h">Progress</h3>
-<form data-action="progress" class="pop-form">
-  <textarea name="text" rows="2" placeholder="What's been done, e.g. Data received from the platform; rebate calculated" required></textarea>
-  <button class="btn">Add</button>
-</form>
-<ul class="progress-log">
-  {% for p in progress %}<li><span class="when">{{ p.created_at|date:"j M Y, H:i" }}{% if p.created_by %} · {{ p.created_by }}{% endif %}</span>{{ p.text|linebreaksbr }}</li>
-  {% empty %}<li class="muted">No progress yet.</li>{% endfor %}
-</ul>
-
-<h3 class="pop-h">Note</h3>
-<form data-action="note" class="pop-form">
-  <textarea name="note" rows="3" placeholder="Anything to remember about this row">{{ note }}</textarea>
-  <button class="btn ghost">Save note</button>
-</form>
-
-<h3 class="pop-h">Master lines ({{ r.lines }})</h3>
-<div class="scroll" style="max-height:260px">
-<table>
-  <thead><tr><th>Row ID</th><th>Portfolio / client</th><th>Code</th><th>Start</th><th>End</th><th>Rate in quarter</th></tr></thead>
-  <tbody>{% for x in lines %}
-    <tr>
-      <td><a href="{% url 'master:lines' %}?search={{ x.line.row_id }}&amp;status=&amp;year={{ year }}&amp;q={{ q }}#line-{{ x.line.row_id }}">{{ x.line.row_id }}</a></td>
-      <td>{{ x.line.managed_portfolio|default:x.line.dealer_group|default:"–" }}</td>
-      <td class="muted">{{ x.line.portfolio_code }}</td>
-      <td>{{ x.line.start_date|date:"d/m/Y" }}</td><td>{{ x.line.end_date|date:"d/m/Y" }}</td>
-      <td>{{ x.rates }}</td>
-    </tr>
-  {% endfor %}</tbody>
-</table>
-</div>
+<details class="pop-lines" {% if r.lines <= 8 %}open{% endif %}>
+  <summary>Master lines <span class="count">{{ r.lines }}</span></summary>
+  <div class="scroll" style="max-height:240px">
+  <table>
+    <thead><tr><th>Row ID</th><th>Portfolio / client</th><th>Code</th><th>Start</th><th>End</th><th>Rate in quarter</th></tr></thead>
+    <tbody>{% for x in lines %}
+      <tr>
+        <td><a href="{% url 'master:lines' %}?search={{ x.line.row_id }}&amp;status=&amp;year={{ year }}&amp;q={{ q }}#line-{{ x.line.row_id }}">{{ x.line.row_id }}</a></td>
+        <td>{{ x.line.managed_portfolio|default:x.line.dealer_group|default:"–" }}</td>
+        <td class="muted">{{ x.line.portfolio_code|default:"–" }}</td>
+        <td>{{ x.line.start_date|date:"d/m/Y" }}</td><td>{{ x.line.end_date|date:"d/m/Y"|default:"–" }}</td>
+        <td>{{ x.rates }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table>
+  </div>
+</details>

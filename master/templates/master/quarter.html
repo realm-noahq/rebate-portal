@@ -79,8 +79,10 @@
     const sel = tr.querySelector('.status-select');
     sel.value = j.status; paint(sel, j.status);
     tr.querySelector('.row-note').hidden = !j.has_note;
-    const popSel = body.querySelector('[data-status]');
-    if (popSel && current === tr) { popSel.value = j.status; paint(popSel, j.status); }
+    if (current === tr) body.querySelectorAll('[data-set-status]').forEach(b => {
+      const on = b.dataset.setStatus === j.status;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
+    });
     counts(); filter();
   }
 
@@ -94,10 +96,10 @@
 
   async function openRow(tr) {
     current = tr;
-    body.innerHTML = '<p class="muted">Loading…</p>';
+    body.innerHTML = '<p class="muted loading">Loading…</p>';
     dlg.showModal();
     const r = await fetch(url + '?' + params(tr));
-    body.innerHTML = r.ok ? await r.text() : '<p class="muted">Could not load this row.</p>';
+    body.innerHTML = r.ok ? await r.text() : '<p class="muted loading">Could not load this row.</p>';
   }
 
   // rows: click / Enter opens the pop-up; the platform link and the status dropdown do their own thing
@@ -114,8 +116,9 @@
   });
 
   // pop-up: status, progress and note save without leaving it
-  body.addEventListener('change', e => {
-    if (e.target.matches('[data-status]') && current) post(current, { action: 'status', status: e.target.value });
+  body.addEventListener('click', e => {
+    const b = e.target.closest('[data-set-status]');
+    if (b && current) post(current, { action: 'status', status: b.dataset.setStatus });
   });
   body.addEventListener('submit', async e => {
     e.preventDefault();
@@ -126,6 +129,8 @@
       if (form.dataset.action === 'note') {
         const btn = body.querySelector('[data-action=note] .btn');
         if (btn) { btn.textContent = 'Saved ✓'; setTimeout(() => { btn.textContent = 'Save note'; }, 1500); }
+      } else {
+        const t = body.querySelector('[data-action=progress] textarea'); if (t) t.focus();
       }
     }
   });

@@ -57,3 +57,13 @@ def back_link(context):
         url = add_preserved_filters({"preserved_filters": context.get("preserved_filters"), "opts": opts}, url)
         return format_html(BACK, url, f"Back to {str(opts.verbose_name_plural).capitalize()}")
     return ""
+
+
+@register.simple_tag
+def vstatic(path):
+    """{% static %} plus ?v=<last changed> so browsers fetch a stylesheet/script again after it changes."""
+    import os
+    from django.contrib.staticfiles import finders
+    from django.templatetags.static import static
+    found = finders.find(path)
+    return f"{static(path)}?v={int(os.path.getmtime(found))}" if found else static(path)

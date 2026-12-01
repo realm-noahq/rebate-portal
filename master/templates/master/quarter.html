@@ -12,6 +12,14 @@
   </div>
 </div>
 
+<div class="grid kpis status-kpis">
+  <a class="kpi {% if not f.status %}on{% endif %}" href="?{{ status_qs }}"><div class="n">{{ shown_before_status }}</div>
+    <div class="l">{% if shown_before_status == total %}All rows{% else %}Rows matching ({{ total }} in quarter){% endif %}</div></a>
+  {% for code, label, n in status_counts %}
+  <a class="kpi {% if f.status == code %}on{% endif %}" href="?{{ status_qs }}&amp;status={{ code }}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></a>
+  {% endfor %}
+</div>
+
 <form class="filters">
   {% include "master/_period.html" %}
   <label>Platform <select name="platform"><option value="">All</option>
@@ -25,14 +33,6 @@
   <label>Search <input type="search" name="search" value="{{ f.search }}" placeholder="group, portfolio, code, note…"></label>
   {% if filtered %}<a class="clear-filters" href="{% url 'master:quarter' %}" title="Back to all rows this quarter">&times; Clear filters</a>{% endif %}
 </form>
-
-<div class="grid kpis status-kpis">
-  <a class="kpi {% if not f.status %}on{% endif %}" href="?{{ status_qs }}"><div class="n">{{ shown_before_status }}</div>
-    <div class="l">{% if shown_before_status == total %}All rows{% else %}Rows matching ({{ total }} in quarter){% endif %}</div></a>
-  {% for code, label, n in status_counts %}
-  <a class="kpi {% if f.status == code %}on{% endif %}" href="?{{ status_qs }}&amp;status={{ code }}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></a>
-  {% endfor %}
-</div>
 
 <div class="panel">
 <div class="scroll">

@@ -9,6 +9,7 @@ from django.db.models import Count
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -670,6 +671,14 @@ def quarter_row(request):
             text = request.POST.get("text", "").strip()
             if text:
                 ProgressNote.objects.create(row=t, text=text, created_by=request.user.get_username())
+        elif action in ("progress_edit", "progress_delete"):
+            p = get_object_or_404(ProgressNote, pk=request.POST.get("id"), row=t)
+            text = request.POST.get("text", "").strip()
+            if action == "progress_delete":
+                p.delete()
+            elif text and text != p.text:
+                p.text, p.edited_at = text, timezone.now()
+                p.save()
         else:
             return JsonResponse({"error": "Unknown action."}, status=400)
         _with_tracking(year, q, [row])

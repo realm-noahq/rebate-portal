@@ -116,9 +116,23 @@
   });
 
   // pop-up: status, progress and note save without leaving it
-  body.addEventListener('click', e => {
+  body.addEventListener('click', async e => {
     const b = e.target.closest('[data-set-status]');
     if (b && current) post(current, { action: 'status', status: b.dataset.setStatus });
+    const li = e.target.closest('[data-progress]');
+    if (!li) return;
+    const editForm = li.querySelector('.entry-edit');
+    if (e.target.closest('[data-edit-progress]') || e.target.closest('[data-cancel-edit]')) {
+      const editing = !!e.target.closest('[data-edit-progress]');
+      editForm.hidden = !editing;
+      li.querySelector('.what').hidden = editing;
+      li.querySelector('.entry-tools').hidden = editing;
+      if (editing) { const t = editForm.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    }
+    if (e.target.closest('[data-delete-progress]') && confirm('Delete this progress update?')) {
+      const j = await post(current, { action: 'progress_delete', id: li.dataset.progress });
+      if (j) body.innerHTML = j.html;
+    }
   });
   body.addEventListener('submit', async e => {
     e.preventDefault();

@@ -32,8 +32,15 @@
       <div class="composer-foot"><span class="hint">Saved with today's date and your name</span><button class="btn">Add update</button></div>
     </form>
     <ol class="timeline">
-      {% for p in progress %}<li><div class="when">{{ p.created_at|date:"j M Y, H:i" }}{% if p.created_by %} · {{ p.created_by }}{% endif %}</div>
-        <div class="what">{{ p.text|linebreaksbr }}</div></li>
+      {% for p in progress %}<li data-progress="{{ p.pk }}">
+        <div class="when">{{ p.created_at|date:"j M Y, H:i" }}{% if p.created_by %} · {{ p.created_by }}{% endif %}{% if p.edited_at %} · <span title="Edited {{ p.edited_at|date:'j M Y, H:i' }}">edited</span>{% endif %}
+          <span class="entry-tools"><button type="button" class="link-btn" data-edit-progress>Edit</button><button type="button" class="link-btn danger" data-delete-progress>Delete</button></span></div>
+        <div class="what">{{ p.text|linebreaksbr }}</div>
+        <form data-action="progress_edit" class="composer entry-edit" hidden>
+          <input type="hidden" name="id" value="{{ p.pk }}">
+          <textarea name="text" rows="2" required>{{ p.text }}</textarea>
+          <div class="composer-foot"><span class="hint"></span><button type="button" class="btn ghost" data-cancel-edit>Cancel</button><button class="btn">Save</button></div>
+        </form></li>
       {% empty %}<li class="empty">No updates yet.</li>{% endfor %}
     </ol>
   </section>

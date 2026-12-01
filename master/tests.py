@@ -637,3 +637,18 @@ class QuarterTrackerTests(TestCase):
         self.assertIn("Paid", rows["Hub"][8])
         self.assertIn("Rate change in quarter", rows["Hub"][8])
         self.assertEqual(rows["Netwealth"][6], "Not yet start")
+
+    def test_edit_and_delete_progress(self):
+        from .models import ProgressNote
+        self.post(action="progress", text="Data recieved")
+        p = ProgressNote.objects.get()
+        r = self.post(action="progress_edit", id=p.pk, text="Data received").json()
+        p.refresh_from_db()
+        self.assertEqual(p.text, "Data received")
+        self.assertIsNotNone(p.edited_at)
+        self.assertIn("edited", r["html"])
+        # another quarter's row can't touch it
+        self.assertEqual(self.post(action="progress_delete", id=p.pk, q=4).status_code, 404)
+        r = self.post(action="progress_delete", id=p.pk).json()
+        self.assertFalse(ProgressNote.objects.exists())
+        self.assertFalse(r["has_note"])

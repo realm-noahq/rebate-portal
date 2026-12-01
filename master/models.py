@@ -320,7 +320,7 @@ class RateChange(models.Model):
 
 
 class TrackerRow(models.Model):
-    """Progress on one Quarter set-up row (platform × fund × rebate group) in one quarter.
+    """Progress on one Tracker row (platform × fund × rebate group) in one quarter.
 
     Only rows someone has touched are stored; any other row is "Not yet start"."""
 

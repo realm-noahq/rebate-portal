@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from . import views
 
@@ -11,6 +12,7 @@ urlpatterns = [
     path("rates/current-rate/", views.current_rate, name="current_rate"),
     path("rates/adhoc-lines/", views.adhoc_lines, name="adhoc_lines"),
     path("checks/", views.checks, name="checks"),
-    path("quarter/", views.quarter, name="quarter"),
-    path("quarter/row/", views.quarter_row, name="quarter_row"),
+    path("tracker/", views.quarter, name="quarter"),
+    path("tracker/row/", views.quarter_row, name="quarter_row"),
+    path("quarter/", RedirectView.as_view(pattern_name="master:quarter", query_string=True)),   # old address
 ]

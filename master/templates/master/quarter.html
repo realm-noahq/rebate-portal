@@ -1,22 +1,36 @@
 {% extends "master/base.html" %}{% load rebate %}
-{% block title %}Quarter set-up{% endblock %}
+{% block title %}Tracker{% endblock %}
 {% block content %}
-<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+<div class="page-head">
   <div>
-    <h1>Quarter set-up · {{ year }} Q{{ q }}</h1>
-    <p class="sub" style="margin:0">{{ start|date:"j M" }} – {{ end|date:"j M Y" }}. One row per platform, fund and rebate group with a master line
+    <h1>Tracker · {{ year }} Q{{ q }}</h1>
+    <p class="sub">{{ start|date:"j M" }} – {{ end|date:"j M Y" }}. One row per platform, fund and rebate group with a master line
       live in the quarter; rate at quarter end. Click a row for its lines, progress and note.</p>
   </div>
-  <form class="filters" style="margin:0 0 0 auto">
-    {% include "master/_period.html" %}
-    <a class="btn" href="?year={{ year }}&q={{ q }}&format=xlsx">Download Excel</a>
-  </form>
+  <div class="row-actions">
+    <a class="btn ghost" href="?year={{ year }}&amp;q={{ q }}&amp;format=xlsx" title="Every row in {{ year }} Q{{ q }}, in the tracker's Dashboard columns">Download Excel</a>
+  </div>
 </div>
 
+<form class="filters">
+  {% include "master/_period.html" %}
+  <label>Platform <select name="platform"><option value="">All</option>
+    {% for p in platforms %}<option value="{{ p.id }}" {% if f.platform == p.id|stringformat:"s" %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Fund <select name="fund"><option value="">All</option>
+    {% for x in funds %}<option value="{{ x.id }}" {% if f.fund == x.id|stringformat:"s" %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+  <label>Group <select name="group"><option value="">All</option>
+    {% for g in groups %}<option value="{{ g.id }}" {% if f.group == g.id|stringformat:"s" %}selected{% endif %}>{{ g }}</option>{% endfor %}</select></label>
+  <label>Status <select name="status"><option value="">Any</option>
+    {% for code, label in statuses %}<option value="{{ code }}" {% if f.status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label>Search <input type="search" name="search" value="{{ f.search }}" placeholder="group, portfolio, code, note…"></label>
+  {% if filtered %}<a class="clear-filters" href="{% url 'master:quarter' %}" title="Back to all rows this quarter">&times; Clear filters</a>{% endif %}
+</form>
+
 <div class="grid kpis status-kpis">
-  <button type="button" class="kpi on" data-filter="all"><div class="n">{{ rows|length }}</div><div class="l">All rows</div></button>
+  <a class="kpi {% if not f.status %}on{% endif %}" href="?{{ status_qs }}"><div class="n">{{ shown_before_status }}</div>
+    <div class="l">{% if shown_before_status == total %}All rows{% else %}Rows matching ({{ total }} in quarter){% endif %}</div></a>
   {% for code, label, n in status_counts %}
-  <button type="button" class="kpi" data-filter="{{ code }}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></button>
+  <a class="kpi {% if f.status == code %}on{% endif %}" href="?{{ status_qs }}&amp;status={{ code }}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></a>
   {% endfor %}
 </div>
 
@@ -38,9 +52,8 @@
       </select></td>
     </tr>
   {% empty %}
-    <tr><td colspan="7" class="muted">No master lines live in {{ year }} Q{{ q }}.</td></tr>
+    <tr><td colspan="7" class="muted">{% if filtered %}No rows match these filters.{% else %}No master lines live in {{ year }} Q{{ q }}.{% endif %}</td></tr>
   {% endfor %}
-  <tr class="no-match" hidden><td colspan="7" class="muted">No rows with this status.</td></tr>
   </tbody>
 </table>
 </div>
@@ -74,6 +87,12 @@
   }
 
   function applyRow(tr, j) {
+    const was = tr.dataset.status;
+    if (was !== j.status) {
+      const from = document.querySelector('[data-count="' + was + '"]'), to = document.querySelector('[data-count="' + j.status + '"]');
+      if (from) from.textContent = +from.textContent - 1;
+      if (to) to.textContent = +to.textContent + 1;
+    }
     tr.dataset.status = j.status;
     paint(tr, j.status);
     const sel = tr.querySelector('.status-select');
@@ -83,7 +102,6 @@
       const on = b.dataset.setStatus === j.status;
       b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
     });
-    counts(); filter();
   }
 
   async function post(tr, data) {
@@ -152,24 +170,6 @@
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // click outside closes
   dlg.addEventListener('close', () => { if (current) current.focus(); });
 
-  // status boxes: counts and click-to-filter
-  let show = 'all';
-  function counts() {
-    STATUS.forEach(s => {
-      const el = document.querySelector('[data-count="' + s + '"]');
-      if (el) el.textContent = table.querySelectorAll('tr.trow[data-status="' + s + '"]').length;
-    });
-  }
-  function filter() {
-    let n = 0;
-    table.querySelectorAll('tr.trow').forEach(tr => { tr.hidden = show !== 'all' && tr.dataset.status !== show; n += !tr.hidden; });
-    table.querySelector('tr.no-match').hidden = n > 0 || !table.querySelector('tr.trow');
-  }
-  document.querySelectorAll('.status-kpis [data-filter]').forEach(b => b.addEventListener('click', () => {
-    show = b.dataset.filter === show ? 'all' : b.dataset.filter;
-    document.querySelectorAll('.status-kpis [data-filter]').forEach(x => x.classList.toggle('on', x.dataset.filter === show));
-    filter();
-  }));
 })();
 </script>
 {% endblock %}

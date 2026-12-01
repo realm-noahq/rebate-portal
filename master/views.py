@@ -542,7 +542,7 @@ def checks(request):
     return redirect(reverse("master:overview") + f"?{_period(request)['period_qs']}#checks")
 
 
-# ---------------------------------------------------------------- quarter set-up / export
+# ---------------------------------------------------------------- tracker (was Quarter set-up) / export
 def _quarter_rows(year, q):
     start, end = quarter_bounds(year, q)
     book = RateBook()
@@ -612,14 +612,39 @@ def quarter(request):
         return _xlsx_response(f"Rebate tracker lines {year} Q{q}.xlsx",
                               [("Dashboard", head, data), ("Master data", lines_head, lines_rows)],
                               percent_cols={"Dashboard": [6]}, rate_cols={"Master data": [15, 16, 17]})
+    # filters, as on Master data. The status boxes count the rows the other filters leave.
+    f = {k: request.GET.get(k, "").strip() for k in ("platform", "fund", "group", "status", "search")}
+    total = len(rows)
+    for key in ("platform", "fund", "group"):
+        if f[key]:
+            rows = [r for r in rows if r[key] and str(r[key].id) == f[key]]
+    if f["search"]:
+        t = f["search"].lower()
+
+        def hit(r):
+            text = [r["platform"].name, r["platform"].display_name, r["fund"].code, r["fund"].name,
+                    r["fund"].short_name, r["group"].name if r["group"] else "", r["note"],
+                    r["tracker"].note if r["tracker"] else ""]
+            for line, _ in r["items"]:
+                text += [line.row_id, line.managed_portfolio, line.dealer_group, line.portfolio_code]
+            return any(t in (x or "").lower() for x in text)
+        rows = [r for r in rows if hit(r)]
     counts = Counter(r["status"] for r in rows)
+    shown_before_status = len(rows)
+    if f["status"] in STATUS_LABEL:
+        rows = [r for r in rows if r["status"] == f["status"]]
+    keep = {k: v for k, v in f.items() if v and k != "status"}
     return render(request, "master/quarter.html", {
-        **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES,
+        **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES, "f": f,
+        "total": total, "shown_before_status": shown_before_status,
+        "filtered": any(f.values()) or (period["year"], period["q"]) != current_quarter(),
+        "status_qs": urlencode({**keep, "year": year, "q": q}),
+        "platforms": Platform.objects.all(), "funds": Fund.objects.all(), "groups": RebateGroup.objects.all(),
         "status_counts": [(code, label, counts.get(code, 0)) for code, label in TrackerRow.STATUSES]})
 
 
 def _tracker_row(request):
-    """The Quarter set-up row named by year, q, platform, fund and group (0 = none), with its tracking."""
+    """The Tracker row named by year, q, platform, fund and group (0 = none), with its tracking."""
     src = request.POST if request.method == "POST" else request.GET
     year, q = _quarter(request, src)
     try:

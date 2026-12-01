@@ -577,7 +577,7 @@ class DealerGroupCleaningTests(TestCase):
 
 
 class QuarterTrackerTests(TestCase):
-    """Quarter set-up rows: status, progress and note per quarter, pop-up, Excel."""
+    """Tracker rows: status, progress and note per quarter, pop-up, filters, Excel."""
 
     @classmethod
     def setUpTestData(cls):
@@ -592,7 +592,7 @@ class QuarterTrackerTests(TestCase):
     def test_page_lists_every_combination_with_status_and_platform_link(self):
         page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
         self.assertEqual(len(page.context["rows"]), 2)   # Hub and Netwealth, STIF, Evidentia
-        self.assertContains(page, "Not yet start", count=3)   # 2 rows' dropdowns + the status box
+        self.assertContains(page, "Not yet start", count=4)   # 2 rows' dropdowns, the status box, the Status filter
         self.assertContains(page, f'?platform={self.hub.pk}&amp;year=2026&amp;q=3')
         self.assertNotContains(page, "<th>Note</th>")
         self.assertEqual([c for c, _, n in page.context["status_counts"] if n], ["not_started"])
@@ -652,3 +652,20 @@ class QuarterTrackerTests(TestCase):
         r = self.post(action="progress_delete", id=p.pk).json()
         self.assertFalse(ProgressNote.objects.exists())
         self.assertFalse(r["has_note"])
+
+    def test_filters_and_rename(self):
+        url = reverse("master:quarter")
+        self.assertEqual(url, "/tracker/")
+        self.assertRedirects(self.client.get("/quarter/?year=2026&q=3"), "/tracker/?year=2026&q=3")
+        page = self.client.get(url + "?year=2026&q=3")
+        self.assertContains(page, "<h1>Tracker · 2026 Q3</h1>", html=True)
+        self.assertNotContains(page, "Quarter set-up")
+        rows = lambda **p: [r["platform"].name for r in self.client.get(url, {"year": 2026, "q": 3, **p}).context["rows"]]
+        self.assertEqual(rows(platform=self.nw.pk), ["Netwealth"])
+        self.assertEqual(rows(search="R0001"), ["Hub"])           # finds a row by one of its lines
+        self.assertEqual(rows(fund=self.stif.pk, group=self.evi.pk), ["Hub", "Netwealth"])
+        self.post(action="status", status="complete")
+        self.assertEqual(rows(status="complete"), ["Hub"])
+        page = self.client.get(url, {"year": 2026, "q": 3, "status": "complete"})
+        self.assertEqual(dict((c, n) for c, _, n in page.context["status_counts"])["not_started"], 1)  # boxes ignore status
+        self.assertContains(page, "Clear filters")

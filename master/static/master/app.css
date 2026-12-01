@@ -172,7 +172,7 @@ td.jump .btn + .btn { margin-left: 6px; }
   background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 700; }
 form.filters.busy { opacity: .6; pointer-events: none; transition: opacity .15s; }  /* while a filter reloads the page */
 
-/* ---- Quarter set-up tracker: row status colours (change them here) ---- */
+/* ---- Tracker: row status colours (change them here) ---- */
 :root { --st-progress: #e3eefc; --st-progress-line: #9dbbe8; --st-check: #fff1d6; --st-check-line: #e9bf6e;
         --st-done: #e2f4e9; --st-done-line: #8fcca8; }
 tr.trow { cursor: pointer; }

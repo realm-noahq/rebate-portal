@@ -33,7 +33,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 | Page | What it does |
 |---|---|
 | Overview | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
-| Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. |
+| Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. **Add line** opens the full form for one line; **Add several lines** is a grid for many at once (type them, or paste rows from Excel, Fund to Note); Row IDs are given in order on save. |
 | Rates | Rate card as a grid of group × fund (bps), with platform exceptions, recent changes and overrides. |
 | Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
 | Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete; the row colour follows). Click a row for its master lines, the rate in the quarter, anything worth checking (⚑), a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status. **Download Excel** gives the tracker's Dashboard columns with status and notes. Status and notes are kept per quarter, with history. |

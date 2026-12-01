@@ -14,7 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .forms import AdhocChangeForm, RateChangeForm
+from .forms import AdhocChangeForm, LineRowFormSet, RateChangeForm
 from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
@@ -192,6 +192,45 @@ def lines(request):
         **period, "results": results, "f": f, "platforms": Platform.objects.all(), "funds": Fund.objects.all(),
         "groups": RebateGroup.objects.all(), "statuses": [ACTIVE, REMOVED, NOT_STARTED],
         "querystring": request.GET.urlencode(),
+    })
+
+
+ADD_ROWS = 5
+
+
+@login_required
+def add_lines(request):
+    """Add several master lines at once: a grid of rows (Excel rows can be pasted in). Blank rows are ignored;
+    Row IDs are given in order when the lines are saved. Nothing is saved unless every filled row is valid."""
+    from django.db import transaction
+    from .templatetags.rebate import safe_next
+    back = safe_next(request) or reverse("master:lines")
+    if request.method == "POST":
+        formset = LineRowFormSet(request.POST, queryset=RebateLine.objects.none())
+        filled = [f for f in formset.forms if f.has_changed()]
+        if formset.is_valid() and filled:
+            with transaction.atomic():
+                lines = []
+                for form in filled:
+                    line = form.save(commit=False)
+                    line._change_reason = "Added with Add several lines"
+                    line.save()
+                    lines.append(line)
+            ids = lines[0].row_id if len(lines) == 1 else f"{lines[0].row_id} to {lines[-1].row_id}"
+            messages.success(request, f"Added {len(lines)} line{'s' if len(lines) != 1 else ''}: {ids}.")
+            return redirect(back)
+        if formset.is_valid():
+            messages.error(request, "Every row is blank – nothing to add.")
+    else:
+        formset = LineRowFormSet(queryset=RebateLine.objects.none())
+        formset.extra = ADD_ROWS
+    return render(request, "master/add_lines.html", {
+        "formset": formset, "back": back, "next_id": RebateLine.next_row_id(),
+        # other names a pasted cell may use for each choice (fund code or short name, platform display name…)
+        "aliases": {"fund": {f.pk: [f.code, f.short_name, f.name] for f in Fund.objects.all()},
+                    "platform": {p.pk: [p.name, p.display_name] for p in Platform.objects.all()},
+                    "group": {g.pk: [g.name] for g in RebateGroup.objects.all()}},
+        "has_errors": request.method == "POST" and any(f.errors for f in formset.forms),
     })
 
 

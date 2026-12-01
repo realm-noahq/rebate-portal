@@ -725,3 +725,55 @@ class TrackerDashboardImportTests(TestCase):
         nw = TrackerRow.objects.get(platform=self.nw)
         self.assertEqual(nw.note, "Q3 tracker: rebate amount $0.00; 793 rate mismatches; status on tracker: N/A")
         self.assertEqual(hub.history.first().history_change_reason, "Imported from Tracker Q3.xlsx (Dashboard)")
+
+
+class AddLinesTests(TestCase):
+    """Add several lines: a grid of rows saved together, Row IDs in order, blank rows skipped."""
+
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def data(self, *rows):
+        d = {"form-TOTAL_FORMS": len(rows), "form-INITIAL_FORMS": 0, "form-MIN_NUM_FORMS": 0,
+             "form-MAX_NUM_FORMS": 1000, "next": "/lines/?platform=1"}
+        for i, r in enumerate(rows):
+            d.update({f"form-{i}-{k}": v for k, v in r.items()})
+        return d
+
+    def test_page(self):
+        page = self.client.get(reverse("master:add_lines") + "?next=/lines/")
+        self.assertContains(page, "starting at <b>R0003</b>")
+        self.assertEqual(len(page.context["formset"].forms), 5)
+        self.assertContains(page, 'name="form-4-fund"')
+        self.assertNotContains(page, 'name="form-0-row_id"')
+        self.assertContains(self.client.get(reverse("master:lines")), "Add several lines")
+
+    def test_saves_filled_rows_in_order(self):
+        resp = self.client.post(reverse("master:add_lines"), self.data(
+            {"fund": self.stif.pk, "platform": self.hub.pk, "group": self.evi.pk, "managed_portfolio": "Growth",
+             "start_date": "2026-07-01"},
+            {},   # blank row: skipped
+            {"fund": self.stif.pk, "platform": self.nw.pk, "dealer_group":
+                "Halpin Wealth Partners Pty Ltd ABN 72 633 241 068 AFSL 517210"}))
+        self.assertRedirects(resp, "/lines/?platform=1", fetch_redirect_response=False)
+        a, b = RebateLine.objects.filter(row_id__in=["R0003", "R0004"]).order_by("row_id")
+        self.assertEqual((a.platform, a.managed_portfolio, a.start_date), (self.hub, "Growth", date(2026, 7, 1)))
+        self.assertEqual((b.platform, b.dealer_group), (self.nw, "Halpin Wealth Partners Pty Ltd"))
+        self.assertIn("ABN 72 633 241 068", b.note)
+        self.assertEqual(a.history.first().history_change_reason, "Added with Add several lines")
+
+    def test_an_invalid_row_saves_nothing(self):
+        resp = self.client.post(reverse("master:add_lines"), self.data(
+            {"fund": self.stif.pk, "platform": self.hub.pk},
+            {"fund": self.stif.pk, "managed_portfolio": "No platform"},
+            {"fund": self.stif.pk, "platform": self.hub.pk, "start_date": "2026-07-01", "end_date": "2026-01-01"}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Nothing was saved")
+        self.assertContains(resp, "End date is before start date.")
+        self.assertEqual(RebateLine.objects.count(), 2)
+
+    def test_all_blank(self):
+        resp = self.client.post(reverse("master:add_lines"), self.data({}, {}), follow=True)
+        self.assertContains(resp, "nothing to add")
+        self.assertEqual(RebateLine.objects.count(), 2)

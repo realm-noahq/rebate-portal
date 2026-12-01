@@ -246,3 +246,24 @@ dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100v
 .link-btn:hover { text-decoration: underline; }
 .link-btn.danger { color: var(--err); }
 .timeline .entry-edit { margin-top: 4px; }
+
+/* Add lines: a grid of rows, one master line each */
+.grid-entry { min-width: 1500px; }
+.grid-entry th { white-space: nowrap; }
+.grid-entry td { padding: 3px 4px; vertical-align: middle; }
+.grid-entry input, .grid-entry select { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 4px 6px;
+  border: 1px solid #cdd3dd; border-radius: 4px; background: #fff; }
+.grid-entry input:focus, .grid-entry select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+.grid-entry .rowno { color: var(--muted); font-size: 12px; text-align: right; width: 24px; }
+.grid-entry .col-fund { min-width: 150px; } .grid-entry .col-platform { min-width: 120px; }
+.grid-entry .col-group { min-width: 150px; } .grid-entry .col-dealer_group { min-width: 190px; }
+.grid-entry .col-managed_portfolio { min-width: 170px; } .grid-entry .col-note { min-width: 180px; }
+.grid-entry .col-start_date, .grid-entry .col-end_date { min-width: 130px; }
+.grid-entry .req { color: var(--err); }
+.grid-entry td.bad input, .grid-entry td.bad select { border-color: var(--err); background: var(--err-bg); }
+.grid-entry td.nomatch select { border-color: var(--warn); background: #fff6e5; }
+.grid-entry tr.row-errors td { color: var(--err); font-size: 12px; padding-top: 0; }
+.fill-down { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 12px; }
+.fill-down:hover { color: var(--accent); }
+.grid-actions { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+.grid-actions .spacer { flex: 1; }

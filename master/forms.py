@@ -148,3 +148,45 @@ class AdhocChangeForm(forms.Form):
             o._change_reason = f"Ad hoc change #{ac.pk}"
             o.save()
         return ac
+
+
+class LineRowForm(forms.ModelForm):
+    """One row on the Add several lines page. Row IDs are given by the system when the rows are saved."""
+
+    class Meta:
+        model = RebateLine
+        fields = ["fund", "platform", "group", "dealer_group", "managed_account_series", "managed_portfolio",
+                  "portfolio_code", "registered_scheme", "start_date", "end_date", "note"]
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "end_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "note": forms.TextInput(),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["fund"].label_from_instance = lambda f: f"{f.short_name or f.name} ({f.code})"
+        self.fields["platform"].label_from_instance = lambda p: p.name
+        for name in ("fund", "platform", "group"):
+            self.fields[name].empty_label = ""
+
+    def clean_dealer_group(self):
+        from .dealer import add_details_to_note, clean_dealer_group, is_placeholder, needs_cleaning
+        text = self.cleaned_data.get("dealer_group", "")
+        if is_placeholder(text):   # "Managed Portfolio" is the line type, not a dealer
+            return ""
+        if needs_cleaning(text):   # company name only; the ABN / AFSL text goes to the Note (as on import)
+            self._dealer_details = text
+            return clean_dealer_group(text)
+        return text
+
+    def clean(self):
+        data = super().clean()
+        details = getattr(self, "_dealer_details", None)
+        if details:
+            from .dealer import add_details_to_note
+            data["note"] = add_details_to_note(data.get("note", ""), details)
+        return data
+
+
+LineRowFormSet = forms.modelformset_factory(RebateLine, form=LineRowForm, extra=0)

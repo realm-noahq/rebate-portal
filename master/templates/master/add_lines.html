@@ -1,0 +1,160 @@
+{% extends "master/base.html" %}
+{% block title %}Add lines{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Add lines</h1>
+    <p class="sub">One master line per row. Type, or copy rows from Excel and paste them into the first cell
+      (columns in this order: Fund, Platform, Rebate group, Dealer group … Note). Blank rows are skipped.
+      Row IDs are given in order when you save, starting at <b>{{ next_id }}</b>.</p>
+  </div>
+  <div class="row-actions">
+    <a class="btn ghost" href="{{ back }}">Cancel</a>
+  </div>
+</div>
+
+{% if has_errors %}<ul class="messages"><li class="msg error">Nothing was saved. Fix the rows marked in red, then save again.</li></ul>{% endif %}
+
+<form method="post" id="add-lines" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ back }}">
+  {{ formset.management_form }}
+  {% with f=formset.empty_form %}
+  <div class="panel">
+  <div class="scroll">
+  <table class="grid-entry" id="grid">
+    <thead><tr>
+      <th class="rowno">#</th>
+      {% for field in f.visible_fields %}<th class="col-{{ field.name }}">{{ field.label }}{% if field.field.required %} <span class="req">*</span>{% endif %}
+        <button type="button" class="fill-down" data-fill="{{ field.name }}" title="Copy row 1's {{ field.label|lower }} into the empty cells below">↓</button></th>{% endfor %}
+      <th></th>
+    </tr></thead>
+    <tbody>
+      {% for form in formset.forms %}
+      <tr class="entry{% if form.errors %} has-error{% endif %}">
+        <td class="rowno">{{ forloop.counter }}</td>
+        {% for field in form.visible_fields %}<td class="col-{{ field.name }}{% if field.errors %} bad{% endif %}"{% if field.errors %} title="{{ field.errors|join:' ' }}"{% endif %}>{{ field }}</td>{% endfor %}
+        <td><button type="button" class="link-btn danger" data-remove title="Remove this row">&times;</button></td>
+      </tr>
+      {% if form.non_field_errors %}<tr class="row-errors"><td></td><td colspan="12">{{ form.non_field_errors|join:" " }}</td></tr>{% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  </div>
+  <template id="row-template">
+    <tr class="entry"><td class="rowno"></td>
+      {% for field in f.visible_fields %}<td class="col-{{ field.name }}">{{ field }}</td>{% endfor %}
+      <td><button type="button" class="link-btn danger" data-remove title="Remove this row">&times;</button></td></tr>
+  </template>
+  {% endwith %}
+  <div class="grid-actions">
+    <button type="button" class="btn ghost" id="add-row">+ Add row</button>
+    <button type="button" class="btn ghost" id="add-five">+ 5 rows</button>
+    <span class="muted" id="count"></span>
+    <span class="spacer"></span>
+    <button class="btn" id="save">Save lines</button>
+  </div>
+  <p class="sub legend">Need code mappings or a direct client on a line? Add it here, then open it from Master data,
+    or use <a href="{% url 'admin:master_rebateline_add' %}?next={{ back|urlencode }}">Add one line</a>.
+    Dealer group keeps the company name only; any ABN / AFSL text you paste moves to the Note.</p>
+</form>
+{{ aliases|json_script:"aliases" }}
+
+<script>
+(function () {
+  const form = document.getElementById('add-lines');
+  const tbody = document.querySelector('#grid tbody');
+  const total = form.querySelector('[name$="-TOTAL_FORMS"]');
+  const prefix = total.name.replace('-TOTAL_FORMS', '');
+  const tpl = document.getElementById('row-template').innerHTML;
+  const aliases = JSON.parse(document.getElementById('aliases').textContent);
+  const FIELDS = [...document.querySelectorAll('#grid thead [data-fill]')].map(b => b.dataset.fill);
+
+  const rows = () => [...tbody.querySelectorAll('tr.entry')];
+  const cell = (tr, name) => tr.querySelector('[name$="-' + name + '"]');
+
+  function addRow() {
+    const i = +total.value;
+    tbody.insertAdjacentHTML('beforeend', tpl.replaceAll('__prefix__', i));
+    total.value = i + 1;
+    number();
+    return rows().at(-1);
+  }
+  function number() {
+    rows().forEach((tr, i) => tr.querySelector('.rowno').textContent = i + 1);
+    const n = rows().filter(filled).length;
+    document.getElementById('count').textContent = n ? n + ' row' + (n > 1 ? 's' : '') + ' to add' : '';
+    document.getElementById('save').textContent = n > 1 ? 'Save ' + n + ' lines' : 'Save line';
+  }
+  const filled = tr => FIELDS.some(f => (cell(tr, f).value || '').trim());
+
+  // match a pasted value to a dropdown: the option's text, or another name for it (fund code, short name…)
+  const norm = s => String(s || '').trim().toLowerCase();
+  function choose(select, raw) {
+    const v = norm(raw), name = select.name.split('-').pop();
+    select.closest('td').classList.remove('nomatch'); select.closest('td').title = '';
+    if (!v) { select.value = ''; return; }
+    for (const o of select.options) {
+      const other = (aliases[name] || {})[o.value] || [];
+      if (o.value && (norm(o.text) === v || other.some(a => norm(a) === v))) { select.value = o.value; return; }
+    }
+    select.value = '';
+    select.closest('td').classList.add('nomatch');
+    select.closest('td').title = 'No ' + name + ' called "' + raw.trim() + '"';
+  }
+  // dates as Excel copies them: 1/07/2026, 01/07/26, 2026-07-01, 1-Jul-2026
+  const MON = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+  function isoDate(raw) {
+    const s = String(raw).trim(); let d, m, y, x;
+    if ((x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) [, y, m, d] = x;
+    else if ((x = s.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})$/))) [, d, m, y] = x;
+    else if ((x = s.match(/^(\d{1,2})[- ]([A-Za-z]{3})[A-Za-z]*[- ](\d{2,4})$/))) { [, d, , y] = x; m = MON[x[2].toLowerCase()]; }
+    else return '';
+    if (String(y).length === 2) y = '20' + y;
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+  function put(el, raw) {
+    if (el.tagName === 'SELECT') choose(el, raw);
+    else if (el.type === 'date') el.value = isoDate(raw);
+    else el.value = String(raw).trim();
+  }
+
+  // paste a block of Excel cells: fills right and down from the cell you paste into, adding rows as needed
+  tbody.addEventListener('paste', e => {
+    const el = e.target.closest('input, select');
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    if (!el || !/[\t\n]/.test(text.replace(/\r?\n$/, ''))) return;   // a single value pastes as normal
+    e.preventDefault();
+    const block = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map(r => r.split('\t'));
+    let r = rows().indexOf(el.closest('tr'));
+    const c0 = FIELDS.indexOf(el.name.split('-').pop());
+    block.forEach(values => {
+      const tr = rows()[r] || addRow();
+      values.forEach((v, k) => { const f = FIELDS[c0 + k]; if (f) put(cell(tr, f), v); });
+      r++;
+    });
+    number();
+  });
+
+  tbody.addEventListener('change', e => {
+    if (e.target.tagName === 'SELECT') { e.target.closest('td').classList.remove('nomatch'); e.target.closest('td').title = ''; }
+    number();
+  });
+  tbody.addEventListener('input', number);
+  tbody.addEventListener('click', e => {
+    if (e.target.closest('[data-remove]')) { e.target.closest('tr').remove(); number(); }
+  });
+  document.querySelector('#grid thead').addEventListener('click', e => {
+    const b = e.target.closest('[data-fill]'); if (!b) return;
+    const all = rows(), first = cell(all[0], b.dataset.fill);
+    if (!first || !first.value) return;
+    all.slice(1).filter(filled).forEach(tr => { const el = cell(tr, b.dataset.fill); if (!el.value) el.value = first.value; });
+    number();
+  });
+  document.getElementById('add-row').addEventListener('click', () => cell(addRow(), 'fund').focus());
+  document.getElementById('add-five').addEventListener('click', () => { for (let i = 0; i < 5; i++) addRow(); });
+  number();
+})();
+</script>
+{% endblock %}

@@ -8,6 +8,7 @@
   </div>
   <div class="row-actions">
     <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
+    <a class="btn ghost" href="{% url 'master:add_lines' %}?next={{ request.get_full_path|urlencode }}" title="Several lines at once – type them in or paste rows from Excel">Add several lines</a>
     <a class="btn" href="{% url 'admin:master_rebateline_add' %}?next={{ request.get_full_path|urlencode }}">Add line</a>
   </div>
 </div>

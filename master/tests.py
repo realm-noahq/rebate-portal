@@ -669,3 +669,44 @@ class QuarterTrackerTests(TestCase):
         page = self.client.get(url, {"year": 2026, "q": 3, "status": "complete"})
         self.assertEqual(dict((c, n) for c, _, n in page.context["status_counts"])["not_started"], 1)  # boxes ignore status
         self.assertContains(page, "Clear filters")
+
+
+class TrackerDashboardImportTests(TestCase):
+    """import_tracker_dashboard: a tracker workbook's Dashboard sheet → Tracker status and note."""
+
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def test_import(self):
+        import io
+        import openpyxl
+        from django.core.management import call_command
+        from .models import TrackerRow
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        path = f"{tmp}/Tracker Q3.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Dashboard"
+        ws.append(["Fund", "APIR code", "Quarter end", "Platform", "Group", "Rebate rate (%)", "Rate mismatches",
+                   "Status", "Rebate Amount ", "Note"])
+        ws.append(["STIF", "OMF3725AU", date(2026, 9, 30), "Hub", "Evidentia", 0.0004, "N/A", "Completed", 12937.62,
+                   "Account paid on 12/11"])
+        ws.append(["STIF", "OMF3725AU", date(2026, 9, 30), "netwealth", "EVIDENTIA", 0.0004, 793, "N/A", 0, ""])
+        ws.append(["STIF", "OMF3725AU", date(2026, 9, 30), "AMP", "Lonsec", 0.0003, 0, "Completed", 1769.57, ""])
+        wb.save(path)
+
+        out = io.StringIO()
+        call_command("import_tracker_dashboard", path, "--dry-run", stdout=out)
+        self.assertFalse(TrackerRow.objects.exists())
+        self.assertIn("would update 2 rows", out.getvalue())
+        self.assertIn("no Tracker row for AMP", out.getvalue())
+
+        call_command("import_tracker_dashboard", path, stdout=io.StringIO())
+        hub = TrackerRow.objects.get(platform=self.hub)
+        self.assertEqual((hub.year, hub.quarter, hub.status), (2026, 3, "complete"))
+        self.assertEqual(hub.note, "Account paid on 12/11\nQ3 tracker: rebate amount $12,937.62")
+        nw = TrackerRow.objects.get(platform=self.nw)
+        self.assertEqual(nw.note, "Q3 tracker: rebate amount $0.00; 793 rate mismatches; status on tracker: N/A")
+        self.assertEqual(hub.history.first().history_change_reason, "Imported from Tracker Q3.xlsx (Dashboard)")

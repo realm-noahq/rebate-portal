@@ -111,6 +111,17 @@ Re-import from scratch (this wipes the app's data):
 
 The import re-prices every line and compares it with Excel's own values, then lists anything that differs.
 
+Load a tracker workbook's **Dashboard** sheet into the Tracker (status and note per row; the quarter comes from
+the Quarter end column). Add `--dry-run` first to see what matches without saving:
+
+```powershell
+.\.venv\Scripts\python manage.py import_tracker_dashboard "data\source\Rebate Tracker Template Q3 2026.xlsx"
+```
+
+Completed and N/A become Complete. The Dashboard note goes into the row's note, followed by the rebate amount and
+rate-mismatch count. Dashboard rows with no matching Tracker row (same platform, APIR code and rebate group live in
+the quarter) are listed and skipped.
+
 ## Tests
 
 ```powershell

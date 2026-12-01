@@ -407,6 +407,8 @@ def rates(request):
         **period, "funds": funds, "platform_rows": platform_rows, "platform_totals": platform_totals,
         "group_rows": group_rows, "change_rows": change_rows, "overrides": overrides,
         "card_history": dict(card_history),
+        "n_live_groups": sum(1 for r in group_rows if r["lines"]),
+        "n_idle_groups": sum(1 for r in group_rows if not r["lines"]),
         "card_names": {f"{c['group'].pk}-{c['fund'].pk}": {"group": c["group"].name, "fund": str(c["fund"]),
                                                           "group_id": c["group"].pk, "fund_id": c["fund"].pk,
                                                           "rate": c["rate"], "lines": c["lines"]}

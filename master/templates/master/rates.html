@@ -94,16 +94,18 @@
 </script>
 
 <details class="panel" id="rate-card">
-  <summary><span class="check-title">Rate card</span> <span class="pill muted">{{ group_rows|length }} groups</span></summary>
+  <summary><span class="check-title">Rate card</span> <span class="pill muted">{{ n_live_groups }} group{{ n_live_groups|pluralize }} with active lines</span></summary>
   <p class="sub">The rule for every line's rate: <b>one rate per rebate group and fund</b>, in bps, as at {{ as_at|date:"j M Y" }}.
     Orange = a different rate agreed for one platform. Click a rate for its history, or to change it.
-    Changes go through <b>+ Rate card change</b>; one-quarter exceptions are <b>Ad hoc</b> changes.</p>
+    Changes go through <b>+ Rate card change</b>; one-quarter exceptions are <b>Ad hoc</b> changes.
+    {% if n_idle_groups %}Groups with no active lines (ended) are hidden –
+    <button type="button" class="link-btn" id="toggle-idle" data-n="{{ n_idle_groups }}">show {{ n_idle_groups }}</button>.{% endif %}</p>
   <div class="scroll">
   <table class="matrix">
     <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}<th class="num">Active lines</th></tr></thead>
     <tbody>
     {% for row in group_rows %}
-      <tr>
+      <tr{% if not row.lines %} class="idle-group" hidden{% endif %}>
         <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
         {% for c in row.cells %}
           <td>{% if c %}
@@ -410,6 +412,8 @@
     const n = names[key]; if (!n) return;
     open = n;
     document.getElementById('rate-card').open = true;
+    const cellBtn = document.querySelector('[data-card="' + key + '"]');
+    if (cellBtn && cellBtn.closest('tr').hidden) toggleIdle(true);   // a link to an ended group shows it
     document.getElementById('card-title').textContent = n.group + ' · ' + n.fund;
     document.getElementById('card-now').textContent = 'Now: ' + (n.rate === '' ? 'no rate' : n.rate + ' bps');
     document.getElementById('card-lines').textContent = n.lines ? n.lines + ' active line' + (n.lines > 1 ? 's' : '') : 'No active lines';
@@ -419,6 +423,12 @@
       '</td><td class="num"><button type="button" class="link-btn danger" data-remove-entry="' + e.id + '">Remove</button></td></tr>').join('');
     if (!dlg.open) dlg.showModal();
   }
+  const idleBtn = document.getElementById('toggle-idle');
+  function toggleIdle(on) {
+    document.querySelectorAll('tr.idle-group').forEach(tr => tr.hidden = !on);
+    if (idleBtn) { idleBtn.dataset.on = on ? '1' : ''; idleBtn.textContent = on ? 'hide them' : 'show ' + idleBtn.dataset.n; }
+  }
+  if (idleBtn) idleBtn.addEventListener('click', () => toggleIdle(!idleBtn.dataset.on));
   document.getElementById('rate-card').addEventListener('click', e => {
     const b = e.target.closest('[data-card]'); if (b) show(b.dataset.card);
   });

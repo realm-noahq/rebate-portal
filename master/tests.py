@@ -566,3 +566,11 @@ class DealerGroupCleaningTests(TestCase):
             dealer_group="Koda Capital Pty Ltd", note="Dealer group details: Koda Capital Pty Ltd ABN 65 166 491 961")
         page = self.client.get(reverse("master:lines") + "?search=65+166+491&status=")
         self.assertEqual([r.line.row_id for r in page.context["results"]], ["R0001"])
+
+    def test_master_data_columns(self):
+        RateEngineTests.setUpTestData.__func__(self.__class__)
+        page = self.client.get(reverse("master:lines"))
+        self.assertContains(page, "<th class=\"num\">Rate (bps)</th>", html=False)
+        for gone in ("Card bps", "<th>Check</th>", "<th class=\"num\">Override</th>"):
+            self.assertNotContains(page, gone)
+

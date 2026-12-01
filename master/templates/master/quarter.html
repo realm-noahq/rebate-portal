@@ -58,7 +58,16 @@
 </table>
 </div>
 </div>
-<p class="sub legend">⚑ worth checking (rate change in the quarter, mixed rates…) · ✎ has progress or a note</p>
+<div class="sub legend">
+  <div><span class="row-flag">⚑</span> <b>Worth checking</b>: hover the flag, or open the row, to see why. It's raised when
+    <ul>
+      <li>the rate changes during the quarter</li>
+      <li>the lines in the row have different rates (overrides)</li>
+      <li>a master line has no rebate group</li>
+      <li>there's no rate in master</li>
+    </ul></div>
+  <div><span class="row-note">✎</span> <b>Has progress or a note</b>: open the row to read it.</div>
+</div>
 
 <dialog id="row-dialog" class="modal wide"><div class="modal-pad" id="row-body"></div></dialog>
 {% csrf_token %}

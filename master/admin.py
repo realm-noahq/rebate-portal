@@ -143,7 +143,7 @@ class RebateLineAdmin(ReachedFromTabsMixin, BaseAdmin):
         return request.user.is_superuser
 
 
-@admin.register(RateCardEntry)
+# Rate card entries live on the Rates tab (rate card, history, Rate card change); no admin pages.
 class RateCardEntryAdmin(ReachedFromTabsMixin, BaseAdmin):
     list_display = ["fund", "group", "platform_label", "effective_from", "rate_bps_col", "reference"]
     list_filter = ["fund", "platform", "group"]

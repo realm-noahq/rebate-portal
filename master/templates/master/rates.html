@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Rates</h1>
-    <p class="sub">Rate changes (rate card and ad hoc), with lines by platform and rates by group for reference, {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
+    <p class="sub">Rate changes (rate card and ad hoc), the rate card, and lines by platform, {{ quarter }} (as at {{ as_at|date:"j M Y" }}).</p>
   </div>
   <form class="filters">
     {% include "master/_period.html" %}
@@ -93,6 +93,55 @@
 })();
 </script>
 
+<details class="panel" id="rate-card">
+  <summary><span class="check-title">Rate card</span> <span class="pill muted">{{ group_rows|length }} groups</span></summary>
+  <p class="sub">The rule for every line's rate: <b>one rate per rebate group and fund</b>, in bps, as at {{ as_at|date:"j M Y" }}.
+    Orange = a different rate agreed for one platform. Click a rate for its history, or to change it.
+    Changes go through <b>+ Rate card change</b>; one-quarter exceptions are <b>Ad hoc</b> changes.</p>
+  <div class="scroll">
+  <table class="matrix">
+    <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}<th class="num">Active lines</th></tr></thead>
+    <tbody>
+    {% for row in group_rows %}
+      <tr>
+        <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
+        {% for c in row.cells %}
+          <td>{% if c %}
+            <button type="button" class="rate card-cell" data-card="{{ c.group.pk }}-{{ c.fund.pk }}" title="History and changes">{{ c.rate|default:"–" }}</button>
+            {% for p, r in c.exceptions %}<div class="exc">{{ p }}: {{ r }}</div>{% endfor %}
+            <div class="meta">{% if c.lines %}{{ c.lines }} line{{ c.lines|pluralize }}{% else %}<span class="no-lines">no lines</span>{% endif %}</div>
+          {% endif %}</td>
+        {% endfor %}
+        <td class="num">{{ row.lines }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+
+<dialog id="card-dialog" class="modal">
+  <div class="modal-pad">
+    <header class="pop-head">
+      <div><div class="pop-kicker">Rate card</div><h2 id="card-title"></h2>
+        <div class="pop-chips"><span class="chip" id="card-now"></span><span class="chip" id="card-lines"></span></div></div>
+      <button type="button" class="icon-btn" data-card-close aria-label="Close">&times;</button>
+    </header>
+    <table class="card-history">
+      <thead><tr><th>From</th><th>Platform</th><th class="num">Rate (bps)</th><th>Reference / note</th><th></th></tr></thead>
+      <tbody id="card-rows"></tbody>
+    </table>
+    <form method="post" action="{{ request.get_full_path }}" id="card-remove" hidden>{% csrf_token %}
+      <input type="hidden" name="form_kind" value="card"><input type="hidden" name="entry_id"></form>
+    <div class="modal-foot">
+      <span class="hint">Removing an entry is for mistakes only – to change a rate, add a rate card change.</span>
+      <button type="button" class="btn" id="card-change">Change this rate</button>
+    </div>
+  </div>
+</dialog>
+{{ card_history|json_script:"card-history" }}
+{{ card_names|json_script:"card-names" }}
+
 <details class="panel" id="platforms">
   <summary><span class="check-title">By platform</span> <span class="pill muted">{{ platform_rows|length }} platforms</span></summary>
   <p class="sub">Fund columns count active lines. Click a platform or a count to see its lines.</p>
@@ -128,30 +177,6 @@
   </div>
 </details>
 
-<details class="panel" id="groups">
-  <summary><span class="check-title">Current rates by rebate group</span> <span class="pill muted">{{ group_rows|length }} groups</span></summary>
-  <p class="sub">Rate in bps for each group and fund. Orange = a different rate on a specific platform. Click a rate to see its history.</p>
-  <div class="scroll">
-  <table class="matrix">
-    <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}<th class="num">Active lines</th></tr></thead>
-    <tbody>
-    {% for row in group_rows %}
-      <tr>
-        <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
-        {% for c in row.cells %}
-          <td>{% if c %}
-            <a class="rate" href="{% url 'admin:master_ratecardentry_changelist' %}?group__id__exact={{ c.group.pk }}&fund__id__exact={{ c.fund.pk }}">{{ c.rate|default:"–" }}</a>
-            {% for p, r in c.exceptions %}<div class="exc">{{ p }}: {{ r }}</div>{% endfor %}
-            <div class="meta">{{ c.lines }} line{{ c.lines|pluralize }}</div>
-          {% endif %}</td>
-        {% endfor %}
-        <td class="num">{{ row.lines }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-</details>
 
 {# ------------------------------------------------------------ Add / update rate change pop-up #}
 <dialog id="rc-dialog" class="modal" {% if dialog_open %}data-open-on-load="1"{% endif %}>
@@ -258,6 +283,11 @@
     narrow();
     dlg.showModal();
   }
+  window.openRateChange = (fundId, groupId) => {
+    openChange('new');
+    f('fund').value = fundId; narrow();
+    f('group').value = groupId; narrow();
+  };
   document.querySelectorAll('[data-open-change]').forEach(el =>
     el.addEventListener('click', () => openChange(el.dataset.openChange)));
   dlg.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => dlg.close()));
@@ -365,6 +395,49 @@
   }));
   dlg.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => dlg.close()));
   if (dlg.dataset.openOnLoad) { narrow(); dlg.showModal(); }
+})();
+</script>
+<script>
+(function () {
+  const dlg = document.getElementById('card-dialog');
+  const history = JSON.parse(document.getElementById('card-history').textContent);
+  const names = JSON.parse(document.getElementById('card-names').textContent);
+  const remove = document.getElementById('card-remove');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let open = null;
+
+  function show(key) {
+    const n = names[key]; if (!n) return;
+    open = n;
+    document.getElementById('rate-card').open = true;
+    document.getElementById('card-title').textContent = n.group + ' · ' + n.fund;
+    document.getElementById('card-now').textContent = 'Now: ' + (n.rate === '' ? 'no rate' : n.rate + ' bps');
+    document.getElementById('card-lines').textContent = n.lines ? n.lines + ' active line' + (n.lines > 1 ? 's' : '') : 'No active lines';
+    document.getElementById('card-rows').innerHTML = (history[key] || []).map(e =>
+      '<tr' + (e.future ? ' class="future" title="Not in force yet"' : '') + '><td>' + esc(e.from) + '</td><td>' + esc(e.platform) +
+      '</td><td class="num"><b>' + esc(e.rate) + '</b></td><td>' + esc(e.reference) + (e.note ? '<div class="meta">' + esc(e.note) + '</div>' : '') +
+      '</td><td class="num"><button type="button" class="link-btn danger" data-remove-entry="' + e.id + '">Remove</button></td></tr>').join('');
+    if (!dlg.open) dlg.showModal();
+  }
+  document.getElementById('rate-card').addEventListener('click', e => {
+    const b = e.target.closest('[data-card]'); if (b) show(b.dataset.card);
+  });
+  dlg.addEventListener('click', e => {
+    if (e.target === dlg || e.target.closest('[data-card-close]')) dlg.close();
+    const r = e.target.closest('[data-remove-entry]');
+    if (r && confirm('Remove this entry from the rate card? Use this for mistakes only; the change is kept in the history.')) {
+      remove.elements.entry_id.value = r.dataset.removeEntry; remove.submit();
+    }
+  });
+  document.getElementById('card-change').addEventListener('click', () => {
+    dlg.close(); window.openRateChange(open.fund_id, open.group_id);
+  });
+  // links from the Overview: #rate-card opens the panel, #rate-card-<group>-<fund> opens that rate too
+  const m = location.hash.match(/^#rate-card(?:-(\d+-\d+))?$/);
+  if (m) {
+    const panel = document.getElementById('rate-card'); panel.open = true; panel.scrollIntoView();
+    if (m[1]) show(m[1]);
+  }
 })();
 </script>
 {% endblock %}

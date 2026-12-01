@@ -265,6 +265,15 @@ def rates(request):
     adhoc_initial = {"year": period["year"], "quarter": period["q"]}
     adhoc_form, adhoc_open = AdhocChangeForm(initial=adhoc_initial), False
 
+    if request.method == "POST" and request.POST.get("form_kind") == "card":
+        # take a wrong entry off the rate card (e.g. a rate set up for a group that has no lines); history keeps it
+        e = get_object_or_404(RateCardEntry, pk=request.POST.get("entry_id"))
+        label = (f"{e.group} {e.fund.short_name or e.fund.code}{f' on {e.platform.name}' if e.platform else ''} "
+                 f"{bps(e.rate) if e.rate is not None else '–'} bps from {e.effective_from:%d/%m/%Y}")
+        e._change_reason = "Removed from the rate card on the Rates tab"
+        e.delete()
+        messages.success(request, f"Removed from the rate card: {label}.")
+        return redirect(rates_url + "#rate-card")
     if request.method == "POST" and request.POST.get("form_kind") == "adhoc":
         if request.POST.get("action") == "delete_adhoc":
             ac = get_object_or_404(AdhocChange, pk=request.POST.get("adhoc_id"))
@@ -332,6 +341,15 @@ def rates(request):
         if r.status == ACTIVE and r.line.group_id:
             active_lines[(r.line.group_id, r.line.fund_id)] += 1
 
+    # every rate for a group × fund, newest first, for the pop-up on the rate card
+    card_history = defaultdict(list)
+    for e in reversed(entries):
+        card_history[f"{e.group_id}-{e.fund_id}"].append({
+            "id": e.pk, "from": f"{e.effective_from:%d/%m/%Y}" if e.effective_from else "–",
+            "platform": e.platform.name if e.platform else "All platforms",
+            "rate": bps(e.rate) if e.rate is not None else "–", "reference": e.reference, "note": e.note,
+            "future": bool(e.effective_from and e.effective_from > as_at)})
+
     group_rows = []
     for g in sorted(keys, key=lambda g: g.name.lower()):
         cells = []
@@ -388,6 +406,11 @@ def rates(request):
         "adhoc_selected": [int(x) for x in request.POST.getlist("lines") if x.isdigit()] if adhoc_open else [],
         **period, "funds": funds, "platform_rows": platform_rows, "platform_totals": platform_totals,
         "group_rows": group_rows, "change_rows": change_rows, "overrides": overrides,
+        "card_history": dict(card_history),
+        "card_names": {f"{c['group'].pk}-{c['fund'].pk}": {"group": c["group"].name, "fund": str(c["fund"]),
+                                                          "group_id": c["group"].pk, "fund_id": c["fund"].pk,
+                                                          "rate": c["rate"], "lines": c["lines"]}
+                       for row in group_rows for c in row["cells"] if c},
         "form": form, "dialog_open": dialog_open, "editing": editing,
         "rc_options": _rate_change_options(),
         "rc_pending": {rc.pk: {"fund": rc.fund_id, "group": rc.group_id, "platform": rc.platform_id or "",
@@ -498,6 +521,10 @@ def _check_sections(results, all_lines, period):
         q = urlencode({"search": row_id, "status": ""})
         return ("Go to line", f"{reverse('master:lines')}?{q}&{period['period_qs']}#line-{quote(row_id)}")
 
+    def card_link(group_id, fund_id):
+        # the rate card on the Rates tab, with this group × fund's rates open
+        return f"{reverse('master:rates')}?{period['period_qs']}#rate-card-{group_id}-{fund_id}"
+
     def admin(name, *args, query=None):
         # forms get ?next= so Save / Back return here; list pages treat unknown parameters as an error, so not those
         parts = [urlencode(query or {}), "" if name.endswith("_changelist") else back]
@@ -521,10 +548,7 @@ def _check_sections(results, all_lines, period):
         ["Fund", "Group", "Platform", "Effective from", "Count"],
         [[d["fund__code"], d["group__name"], d["platform__name"] or "All", d["effective_from"], d["n"]]
          for d in dups], "error",
-        links=[[("Show entries", admin("ratecardentry_changelist", query={
-            "fund__id__exact": d["fund_id"], "group__id__exact": d["group_id"],
-            **({"platform__id__exact": d["platform_id"]} if d["platform_id"] else {"platform__isnull": "True"})}))]
-            for d in dups])
+        links=[[("Show rates", card_link(d["group_id"], d["fund_id"]))] for d in dups])
 
     # Hub24 / Netwealth codes: master lines vs the code tables imported from the tracker
     mapped = defaultdict(dict)
@@ -565,7 +589,7 @@ def _check_sections(results, all_lines, period):
         # or to correct / remove the rate
         links=[[("Add line", admin("rebateline_add", query={"fund": e.fund_id, "group": e.group_id,
                                                               **({"platform": e.platform_id} if e.platform_id else {})})),
-                ("Open rate", admin("ratecardentry_change", e.pk))] for e in unused])
+                ("Show rates", card_link(e.group_id, e.fund_id))] for e in unused])
 
     no_start = [l for l in all_lines if not l.start_date]
     add("Lines with no start date", "For information: v6 treats these as active from the beginning of time.",

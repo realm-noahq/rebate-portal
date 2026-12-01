@@ -267,3 +267,15 @@ dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100v
 .fill-down:hover { color: var(--accent); }
 .grid-actions { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .grid-actions .spacer { flex: 1; }
+
+/* Rate card on the Rates tab: click a rate for its history */
+.matrix button.card-cell { border: 1px solid transparent; background: none; font: inherit; font-weight: 600; font-size: 15px;
+  color: var(--accent); padding: 1px 8px; border-radius: 6px; cursor: pointer; }
+.matrix button.card-cell:hover { border-color: var(--accent); background: var(--navy-soft); }
+.matrix .no-lines { color: var(--warn); }
+#card-dialog { width: min(760px, 94vw); }
+.card-history { width: 100%; margin-top: 12px; }
+.card-history tr.future td { color: var(--muted); font-style: italic; }
+.modal-foot .hint { flex: 1; font-size: 12px; color: var(--muted); }
+#card-dialog .card-history, #card-dialog .modal-foot { margin-left: 22px; margin-right: 22px; width: auto; }
+#card-dialog .card-history { width: calc(100% - 44px); }

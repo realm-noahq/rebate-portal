@@ -108,7 +108,8 @@ class PageTests(TestCase):
         self.assertContains(rates, "+ Rate card change")
         self.assertContains(rates, "<h2>Rate changes</h2>")
         self.assertNotContains(rates, "<h2>Ad hoc changes</h2>")
-        self.assertContains(rates, 'id="groups"')
+        self.assertContains(rates, 'id="rate-card"')
+        self.assertContains(rates, f'data-card="{self.evi.pk}-{self.stif.pk}"')
         self.assertEqual([r["active"] for r in rates.context["platform_rows"] if r["platform"] == self.hub], [1])
         resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
         self.assertContains(resp, "Rate change in quarter: 3 bps → 4 bps from 01/08")
@@ -124,7 +125,7 @@ class PageTests(TestCase):
             resp = self.client.get(f"/admin/master/{model}/")
             self.assertEqual(resp.status_code, 200, model)
             self.assertContains(resp, 'class="addlink"')
-        for model in ("rebateline", "ratecardentry", "rebategroup", "platform", "fund"):
+        for model in ("rebateline", "rebategroup", "platform", "fund"):
             resp = self.client.get(f"/admin/master/{model}/")
             self.assertEqual(resp.status_code, 200, model)
             self.assertContains(resp, ">Add</a>")
@@ -149,6 +150,7 @@ class PageTests(TestCase):
         # rate changes and overrides are handled on the Rates tab now
         self.assertEqual(self.client.get("/admin/master/ratechange/").status_code, 404)
         self.assertEqual(self.client.get("/admin/master/rateoverride/").status_code, 404)
+        self.assertEqual(self.client.get("/admin/master/ratecardentry/").status_code, 404)   # rate card: Rates tab
         self.assertNotContains(self.client.get("/admin/master/rebateline/add/"), "overrides-TOTAL_FORMS")
         self.assertNotContains(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/"), "overrides-TOTAL_FORMS")
         # Edit data home lists only what has no tab of its own; lines and rate card forms still open from the tabs
@@ -436,11 +438,20 @@ class AddMappingFromChecksTests(TestCase):
         e = RateCardEntry.objects.create(fund=self.stif, group=orphan, effective_from=date(2020, 1, 1), rate=D("0.0003"))
         resp = self.client.get(reverse("master:overview"))
         sec = next(x for x in resp.context["sections"] if x["title"] == "Rate card entries with no lines")
-        (add_line, open_rate), = [row for row, r in zip(sec["links"], sec["rows"]) if r[1] == orphan]
+        (add_line, show), = [row for row, r in zip(sec["links"], sec["rows"]) if r[1] == orphan]
         self.assertEqual(add_line[0], "Add line")
         self.assertIn(f"/admin/master/rebateline/add/?fund={self.stif.pk}&group={orphan.pk}&next=", add_line[1])
-        self.assertEqual(open_rate[0], "Open rate")
-        self.assertIn(f"/admin/master/ratecardentry/{e.pk}/change/?next=", open_rate[1])
+        # the rate opens on the rate card on the Rates tab, not an admin form
+        self.assertEqual(show[0], "Show rates")
+        self.assertTrue(show[1].startswith("/rates/?") and show[1].endswith(f"#rate-card-{orphan.pk}-{self.stif.pk}"))
+        rates = self.client.get(show[1])
+        self.assertIn(e.pk, [x["id"] for x in rates.context["card_history"][f"{orphan.pk}-{self.stif.pk}"]])
+        # a wrong entry can be taken off the rate card from there; the history keeps it
+        resp = self.client.post(reverse("master:rates"), {"form_kind": "card", "entry_id": e.pk}, follow=True)
+        self.assertContains(resp, "Removed from the rate card: Lonsec STIF 3 bps from 01/01/2020.")
+        self.assertFalse(RateCardEntry.objects.filter(pk=e.pk).exists())
+        self.assertEqual(RateCardEntry.history.filter(id=e.pk).latest("history_date").history_change_reason,
+                         "Removed from the rate card on the Rates tab")
         # the Add line form opens with the fund and group already filled in
         form = self.client.get(add_line[1]).context["adminform"].form
         self.assertEqual((str(form.initial["fund"]), str(form.initial["group"])), (str(self.stif.pk), str(orphan.pk)))
@@ -479,12 +490,12 @@ class DuplicateRateCheckLinkTests(TestCase):
         resp = self.client.get(reverse("master:overview"))
         sec = next(x for x in resp.context["sections"] if x["title"] == "Duplicate rate card entries")
         (label, url), = sec["links"][0]
-        self.assertEqual(label, "Show entries")
+        self.assertEqual(label, "Show rates")
+        self.assertTrue(url.endswith(f"#rate-card-{e.group_id}-{e.fund_id}"))
         page = self.client.get(url)
-        self.assertEqual(page.status_code, 200)
-        self.assertEqual({x.rate for x in page.context["cl"].result_list
-                          if x.effective_from == e.effective_from}, {e.rate, D("0.0009")})
-        self.assertTrue(all(x.platform_id is None and x.group_id == e.group_id for x in page.context["cl"].result_list))
+        history = page.context["card_history"][f"{e.group_id}-{e.fund_id}"]
+        self.assertEqual({x["rate"] for x in history if x["from"] == f"{e.effective_from:%d/%m/%Y}"
+                          and x["platform"] == "All platforms"}, {"3", "9"})
 
 
 class DirectClientTests(TestCase):

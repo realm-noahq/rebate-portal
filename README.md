@@ -34,14 +34,14 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 |---|---|
 | Overview | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
 | Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. **Add line** opens the full form for one line; **Add several lines** is a grid for many at once (type them, or paste rows from Excel, Fund to Note); Row IDs are given in order on save. |
-| Rates | Rate card as a grid of group × fund (bps), with platform exceptions, recent changes and overrides. |
+| Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), or to remove an entry made by mistake. |
 | Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
 | Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete; the row colour follows). Click a row for its master lines, the rate in the quarter, anything worth checking (⚑), a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status. **Download Excel** gives the tracker's Dashboard columns with status and notes. Status and notes are kept per quarter, with history. |
-| Edit data | Add or edit lines, rate card entries, overrides, groups, platforms, code mappings and the rate change register. Every change is recorded (History button on each record). |
+| Edit data | Groups, platforms, funds, code mappings and direct clients. Lines are added from Master data; rates are managed on the Rates tab. Every change is recorded (History button on each record). |
 
 ## Rules (same as v6)
 
-* **Change a rate:** add a new rate card entry with the new effective date. Don't edit the old one, because it's the history.
+* **Change a rate:** Rates → **+ Rate card change** (or click the rate on the Rate card → Change this rate). When it's Closed and loaded it is added to the rate card from its effective date; the old rate stays as history. For one quarter only, use **+ Ad hoc change**.
   Leave Platform blank for all platforms. A platform-specific entry beats an all-platforms entry.
 * **One-off rate for a single line:** add an override on the line. To end it, add another override with the rate left blank.
 * **Remove a line:** set its End Date. Don't delete it.

@@ -14,8 +14,8 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .forms import AdhocChangeForm, RateChangeForm
-from .models import (AdhocChange, CodeMapping, Fund, Platform, RateCardEntry, RateChange, RateOverride, RebateGroup,
-                     RebateLine)
+from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardEntry, RateChange, RateOverride,
+                     RebateGroup, RebateLine, TrackerRow)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
 
 
@@ -40,11 +40,12 @@ def _period(request):
             "period_qs": f"year={y}&q={q}"}
 
 
-def _quarter(request):
+def _quarter(request, src=None):
     y, q = current_quarter()
+    src = request.GET if src is None else src
     try:
-        y = int(request.GET.get("year", y))
-        q = int(request.GET.get("q", q))
+        y = int(src.get("year", y))
+        q = int(src.get("q", q))
         if q not in (1, 2, 3, 4):
             raise ValueError
     except ValueError:
@@ -569,8 +570,26 @@ def _quarter_rows(year, q):
         if rate is None:
             notes.append("No rate in master")
         rows.append({"fund": fund, "platform": plat, "group": grp, "rate": rate, "lines": len(items),
-                     "note": "; ".join(notes)})
+                     "note": "; ".join(notes), "flags": notes, "items": items,
+                     "key": f"{plat.id}-{fund.id}-{grp.id if grp else 0}"})
     return start, end, rows
+
+
+STATUS_LABEL = dict(TrackerRow.STATUSES)
+
+
+def _with_tracking(year, q, rows):
+    """Add each row's status and whether it has a note or progress entries."""
+    tracked = {(t.platform_id, t.fund_id, t.group_id): t for t in
+               TrackerRow.objects.filter(year=year, quarter=q).annotate(n_progress=Count("progress"))}
+    for r in rows:
+        t = tracked.get((r["platform"].id, r["fund"].id, r["group"].id if r["group"] else None))
+        r["tracker"] = t
+        r["status"] = t.status if t else TrackerRow.NOT_STARTED
+        r["status_label"] = STATUS_LABEL[r["status"]]
+        r["n_progress"] = t.n_progress if t else 0
+        r["has_note"] = bool(t and (t.note.strip() or t.n_progress))
+    return rows
 
 
 @login_required
@@ -578,19 +597,85 @@ def quarter(request):
     period = _period(request)
     year, q = period["year"], period["q"]
     start, end, rows = _quarter_rows(year, q)
+    _with_tracking(year, q, rows)
     if request.GET.get("format") == "xlsx":
         head = ["Fund", "APIR code", "Rebate Period", "Platform", "Group", "Rebate rate (%)", "Status",
                 "Rebate Amount ", "Note"]
         data = [[r["fund"].short_name or r["fund"].code, r["fund"].code, f"Q{q}", r["platform"].name,
-                 r["group"].name if r["group"] else "", _f(r["rate"]), "Not yet start", None, r["note"]] for r in rows]
+                 r["group"].name if r["group"] else "", _f(r["rate"]), r["status_label"], None,
+                 "; ".join(r["flags"] + ([r["tracker"].note.strip()] if r["tracker"] and r["tracker"].note.strip() else []))]
+                for r in rows]
         book = RateBook()
         lines_head, lines_rows = _master_sheet([res for res in book.evaluate_all(_lines(), end)
                                                 if book.segments(res.line, start, end)])
         return _xlsx_response(f"Rebate tracker lines {year} Q{q}.xlsx",
                               [("Dashboard", head, data), ("Master data", lines_head, lines_rows)],
                               percent_cols={"Dashboard": [6]}, rate_cols={"Master data": [15, 16, 17]})
-    return render(request, "master/quarter.html", {**period, "start": start, "end": end, "rows": rows,
-                                                   "n_notes": sum(1 for r in rows if r["note"])})
+    counts = Counter(r["status"] for r in rows)
+    return render(request, "master/quarter.html", {
+        **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES,
+        "status_counts": [(code, label, counts.get(code, 0)) for code, label in TrackerRow.STATUSES]})
+
+
+def _tracker_row(request):
+    """The Quarter set-up row named by year, q, platform, fund and group (0 = none), with its tracking."""
+    src = request.POST if request.method == "POST" else request.GET
+    year, q = _quarter(request, src)
+    try:
+        key = f"{int(src.get('platform'))}-{int(src.get('fund'))}-{int(src.get('group') or 0)}"
+    except (TypeError, ValueError):
+        return year, q, None
+    start, end, rows = _quarter_rows(year, q)
+    row = next((r for r in rows if r["key"] == key), None)
+    if row:
+        _with_tracking(year, q, [row])
+        row["start"], row["end"] = start, end
+    return year, q, row
+
+
+def _tracker_html(request, year, q, row):
+    lines = []
+    for line, segs in row["items"]:
+        lines.append({"line": line, "rates": " → ".join(
+            f"{bps(r) or 'no rate'} bps" + (f" from {a:%d/%m}" if i else "") for i, (a, b, r) in enumerate(segs))})
+    t = row["tracker"]
+    return render(request, "master/_tracker_row.html", {
+        "year": year, "q": q, "r": row, "lines": lines, "statuses": TrackerRow.STATUSES,
+        "progress": list(t.progress.all()) if t else [], "note": t.note if t else ""}).content.decode()
+
+
+@login_required
+def quarter_row(request):
+    """GET: the pop-up for one row. POST action=status | note | progress: save, then send back the new state."""
+    year, q, row = _tracker_row(request)
+    if row is None:
+        return JsonResponse({"error": "That row isn't in this quarter."}, status=404)
+    if request.method == "POST":
+        t, _ = TrackerRow.objects.get_or_create(year=year, quarter=q, platform=row["platform"], fund=row["fund"],
+                                                group=row["group"])
+        action = request.POST.get("action")
+        if action == "status":
+            status = request.POST.get("status")
+            if status not in STATUS_LABEL:
+                return JsonResponse({"error": "Unknown status."}, status=400)
+            if t.status != status:
+                t.status = status
+                t._change_reason = f"Status: {STATUS_LABEL[status]}"
+                t.save()
+        elif action == "note":
+            t.note = request.POST.get("note", "").strip()
+            t._change_reason = "Note updated"
+            t.save()
+        elif action == "progress":
+            text = request.POST.get("text", "").strip()
+            if text:
+                ProgressNote.objects.create(row=t, text=text, created_by=request.user.get_username())
+        else:
+            return JsonResponse({"error": "Unknown action."}, status=400)
+        _with_tracking(year, q, [row])
+        return JsonResponse({"status": row["status"], "label": row["status_label"], "has_note": row["has_note"],
+                             "html": _tracker_html(request, year, q, row)})
+    return HttpResponse(_tracker_html(request, year, q, row))
 
 
 def _xlsx_response(filename, sheets, percent_cols=None, rate_cols=None):

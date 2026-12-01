@@ -12,4 +12,5 @@ urlpatterns = [
     path("rates/adhoc-lines/", views.adhoc_lines, name="adhoc_lines"),
     path("checks/", views.checks, name="checks"),
     path("quarter/", views.quarter, name="quarter"),
+    path("quarter/row/", views.quarter_row, name="quarter_row"),
 ]

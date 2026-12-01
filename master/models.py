@@ -317,3 +317,44 @@ class RateChange(models.Model):
         name = self.agreement_file.name.rsplit("/", 1)[-1]
         prefix = f"{self.fund.code}_{slugify(self.group.name)}_"
         return name[len(prefix):] if name.startswith(prefix) else name
+
+
+class TrackerRow(models.Model):
+    """Progress on one Quarter set-up row (platform × fund × rebate group) in one quarter.
+
+    Only rows someone has touched are stored; any other row is "Not yet start"."""
+
+    NOT_STARTED, IN_PROGRESS, EYE_CHECK, COMPLETE = "not_started", "in_progress", "eye_check", "complete"
+    STATUSES = [(NOT_STARTED, "Not yet start"), (IN_PROGRESS, "In progress"), (EYE_CHECK, "Pending eye check"),
+                (COMPLETE, "Complete")]
+
+    year = models.PositiveSmallIntegerField()
+    quarter = models.PositiveSmallIntegerField()
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="+")
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="+")
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUSES, default=NOT_STARTED)
+    note = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-year", "-quarter", "platform__name"]
+        verbose_name = "quarter tracker row"
+        constraints = [models.UniqueConstraint(fields=["year", "quarter", "platform", "fund", "group"],
+                                               name="uniq_tracker_row")]
+
+    def __str__(self):
+        return f"{self.year} Q{self.quarter} · {self.platform.name} · {self.fund.code} · {self.group or '–'}"
+
+
+class ProgressNote(models.Model):
+    """One dated entry in a tracker row's progress log."""
+
+    row = models.ForeignKey(TrackerRow, on_delete=models.CASCADE, related_name="progress")
+    text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]

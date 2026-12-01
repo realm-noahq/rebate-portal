@@ -1,0 +1,51 @@
+{% load rebate %}{# Pop-up for one Quarter set-up row; loaded into #row-dialog by quarter.html #}
+<div class="modal-head">
+  <div>
+    <h2>{{ r.platform.name }} · {{ r.fund.short_name|default:r.fund.code }} · {{ r.group|default:"No rebate group" }}</h2>
+    <p class="sub" style="margin:2px 0 0">{{ year }} Q{{ q }} ({{ r.start|date:"j M" }} – {{ r.end|date:"j M Y" }}) · APIR {{ r.fund.code }}</p>
+  </div>
+  <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+</div>
+
+<div class="facts">
+  <div><span class="lbl">Rate at quarter end</span><b>{% if r.rate is not None %}{{ r.rate|bps }} bps{% else %}–{% endif %}</b></div>
+  <div><span class="lbl">Master lines</span><b>{{ r.lines }}</b></div>
+  <div><span class="lbl">Status</span>
+    <select class="status-select st-{{ r.status }}" data-status aria-label="Status">
+      {% for code, label in statuses %}<option value="{{ code }}" {% if code == r.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+</div>
+
+{% if r.flags %}<div class="msg warning flags"><b>Worth checking</b><ul>{% for f in r.flags %}<li>{{ f }}</li>{% endfor %}</ul></div>{% endif %}
+
+<h3 class="pop-h">Progress</h3>
+<form data-action="progress" class="pop-form">
+  <textarea name="text" rows="2" placeholder="What's been done, e.g. Data received from the platform; rebate calculated" required></textarea>
+  <button class="btn">Add</button>
+</form>
+<ul class="progress-log">
+  {% for p in progress %}<li><span class="when">{{ p.created_at|date:"j M Y, H:i" }}{% if p.created_by %} · {{ p.created_by }}{% endif %}</span>{{ p.text|linebreaksbr }}</li>
+  {% empty %}<li class="muted">No progress yet.</li>{% endfor %}
+</ul>
+
+<h3 class="pop-h">Note</h3>
+<form data-action="note" class="pop-form">
+  <textarea name="note" rows="3" placeholder="Anything to remember about this row">{{ note }}</textarea>
+  <button class="btn ghost">Save note</button>
+</form>
+
+<h3 class="pop-h">Master lines ({{ r.lines }})</h3>
+<div class="scroll" style="max-height:260px">
+<table>
+  <thead><tr><th>Row ID</th><th>Portfolio / client</th><th>Code</th><th>Start</th><th>End</th><th>Rate in quarter</th></tr></thead>
+  <tbody>{% for x in lines %}
+    <tr>
+      <td><a href="{% url 'master:lines' %}?search={{ x.line.row_id }}&amp;status=&amp;year={{ year }}&amp;q={{ q }}#line-{{ x.line.row_id }}">{{ x.line.row_id }}</a></td>
+      <td>{{ x.line.managed_portfolio|default:x.line.dealer_group|default:"–" }}</td>
+      <td class="muted">{{ x.line.portfolio_code }}</td>
+      <td>{{ x.line.start_date|date:"d/m/Y" }}</td><td>{{ x.line.end_date|date:"d/m/Y" }}</td>
+      <td>{{ x.rates }}</td>
+    </tr>
+  {% endfor %}</tbody>
+</table>
+</div>

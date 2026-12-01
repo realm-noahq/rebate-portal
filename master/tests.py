@@ -574,3 +574,66 @@ class DealerGroupCleaningTests(TestCase):
         for gone in ("Card bps", "<th>Check</th>", "<th class=\"num\">Override</th>"):
             self.assertNotContains(page, gone)
 
+
+
+class QuarterTrackerTests(TestCase):
+    """Quarter set-up rows: status, progress and note per quarter, pop-up, Excel."""
+
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def key(self, **extra):
+        return {"year": 2026, "q": 3, "platform": self.hub.pk, "fund": self.stif.pk, "group": self.evi.pk, **extra}
+
+    def post(self, **data):
+        return self.client.post(reverse("master:quarter_row"), self.key(**data))
+
+    def test_page_lists_every_combination_with_status_and_platform_link(self):
+        page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
+        self.assertEqual(len(page.context["rows"]), 2)   # Hub and Netwealth, STIF, Evidentia
+        self.assertContains(page, "Not yet start", count=3)   # 2 rows' dropdowns + the status box
+        self.assertContains(page, f'?platform={self.hub.pk}&amp;year=2026&amp;q=3')
+        self.assertNotContains(page, "<th>Note</th>")
+        self.assertEqual([c for c, _, n in page.context["status_counts"] if n], ["not_started"])
+
+    def test_status_progress_and_note(self):
+        from .models import TrackerRow
+        r = self.post(action="status", status="in_progress").json()
+        self.assertEqual((r["status"], r["label"], r["has_note"]), ("in_progress", "In progress", False))
+        r = self.post(action="progress", text="Data received").json()
+        self.assertTrue(r["has_note"])
+        self.assertIn("Data received", r["html"])
+        self.post(action="note", note="Ask about August")
+        t = TrackerRow.objects.get()
+        self.assertEqual((t.year, t.quarter, t.status, t.note), (2026, 3, "in_progress", "Ask about August"))
+        self.assertEqual(t.progress.get().created_by, "demo")
+        self.assertEqual(t.history.count(), 3)   # created, status set, note saved
+        # the quarter comes from the request, not today's date
+        page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
+        hub = next(x for x in page.context["rows"] if x["platform"] == self.hub)
+        self.assertEqual((hub["status"], hub["has_note"]), ("in_progress", True))
+        # another quarter starts fresh
+        page = self.client.get(reverse("master:quarter") + "?year=2026&q=4")
+        self.assertTrue(all(x["status"] == "not_started" for x in page.context["rows"]))
+        self.assertEqual(self.post(action="status", status="bogus").status_code, 400)
+
+    def test_popup_shows_flags_lines_and_rates(self):
+        html = self.client.get(reverse("master:quarter_row"), self.key()).content.decode()
+        self.assertIn("2026 Q3", html)
+        self.assertIn("Rate change in quarter: 3 bps → 4 bps from 01/08", html)
+        self.assertIn("3 bps → 4 bps from 01/08", html)
+        self.assertIn("#line-R0001", html)
+        self.assertEqual(self.client.get(reverse("master:quarter_row"), self.key(group=999)).status_code, 404)
+
+    def test_excel_has_status_and_note(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        self.post(action="status", status="complete")
+        self.post(action="note", note="Paid")
+        wb = load_workbook(BytesIO(self.client.get(reverse("master:quarter") + "?year=2026&q=3&format=xlsx").content))
+        rows = {r[3]: r for r in wb["Dashboard"].iter_rows(min_row=2, values_only=True)}
+        self.assertEqual(rows["Hub"][6], "Complete")
+        self.assertIn("Paid", rows["Hub"][8])
+        self.assertIn("Rate change in quarter", rows["Hub"][8])
+        self.assertEqual(rows["Netwealth"][6], "Not yet start")

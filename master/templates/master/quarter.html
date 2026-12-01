@@ -4,8 +4,8 @@
 <div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px">
   <div>
     <h1>Quarter set-up · {{ year }} Q{{ q }}</h1>
-    <p class="sub" style="margin:0">{{ start|date:"j M" }} – {{ end|date:"j M Y" }}. One row per platform, fund and group with a master line live in the quarter.
-      Rate shown is the rate at quarter end. Download this to replace the hand-typed Dashboard rows in the tracker.</p>
+    <p class="sub" style="margin:0">{{ start|date:"j M" }} – {{ end|date:"j M Y" }}. One row per platform, fund and rebate group with a master line
+      live in the quarter; rate at quarter end. Click a row for its lines, progress and note.</p>
   </div>
   <form class="filters" style="margin:0 0 0 auto">
     {% include "master/_period.html" %}
@@ -13,25 +13,144 @@
   </form>
 </div>
 
-<div class="grid kpis">
-  <div class="kpi"><div class="n">{{ rows|length }}</div><div class="l">Tracker rows</div></div>
-  <div class="kpi {% if n_notes %}alert{% endif %}"><div class="n">{{ n_notes }}</div><div class="l">Rows with a note (rate change, mixed rates…)</div></div>
+<div class="grid kpis status-kpis">
+  <button type="button" class="kpi on" data-filter="all"><div class="n">{{ rows|length }}</div><div class="l">All rows</div></button>
+  {% for code, label, n in status_counts %}
+  <button type="button" class="kpi" data-filter="{{ code }}"><div class="n"><span class="swatch st-{{ code }}"></span><span data-count="{{ code }}">{{ n }}</span></div><div class="l">{{ label }}</div></button>
+  {% endfor %}
 </div>
 
 <div class="panel">
 <div class="scroll">
-<table>
-  <thead><tr><th>Platform</th><th>Fund</th><th>APIR</th><th>Group</th><th class="num">Rate (bps)</th><th class="num">Lines</th><th>Note</th></tr></thead>
+<table id="tracker">
+  <thead><tr><th>Platform</th><th>Fund</th><th>APIR</th><th>Rebate group</th><th class="num">Rate (bps)</th><th class="num">Lines</th><th>Status</th></tr></thead>
   <tbody>{% for r in rows %}
-    <tr>
-      <td>{{ r.platform.name }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
-      <td>{% if r.group %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ r.fund.id }}&group={{ r.group.id }}&status=&{{ period_qs }}">{{ r.group }}</a>{% else %}–{% endif %}</td>
+    <tr class="trow st-{{ r.status }}" tabindex="0" data-status="{{ r.status }}"
+        data-platform="{{ r.platform.id }}" data-fund="{{ r.fund.id }}" data-group="{{ r.group.id|default:0 }}">
+      <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&amp;{{ period_qs }}" title="Master data for {{ r.platform.name }}">{{ r.platform.name }}</a></td>
+      <td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
+      <td>{{ r.group|default:"–" }}
+        {% if r.flags %}<span class="row-flag" title="{{ r.note }}">⚑</span>{% endif %}
+        <span class="row-note" title="Has progress or a note" {% if not r.has_note %}hidden{% endif %}>✎</span></td>
       <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td><td class="num">{{ r.lines }}</td>
-      <td class="note">{{ r.note }}</td>
+      <td><select class="status-select st-{{ r.status }}" aria-label="Status">
+        {% for code, label in statuses %}<option value="{{ code }}" {% if code == r.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></td>
     </tr>
-  {% endfor %}</tbody>
+  {% empty %}
+    <tr><td colspan="7" class="muted">No master lines live in {{ year }} Q{{ q }}.</td></tr>
+  {% endfor %}
+  <tr class="no-match" hidden><td colspan="7" class="muted">No rows with this status.</td></tr>
+  </tbody>
 </table>
 </div>
 </div>
+<p class="sub legend">⚑ worth checking (rate change in the quarter, mixed rates…) · ✎ has progress or a note</p>
 
+<dialog id="row-dialog" class="modal wide"><div class="modal-pad" id="row-body"></div></dialog>
+{% csrf_token %}
+
+<script>
+(function () {
+  const url = '{% url "master:quarter_row" %}';
+  const period = { year: '{{ year }}', q: '{{ q }}' };
+  const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+  const table = document.getElementById('tracker');
+  const dlg = document.getElementById('row-dialog');
+  const body = document.getElementById('row-body');
+  const STATUS = [{% for code, label in statuses %}'{{ code }}'{% if not forloop.last %}, {% endif %}{% endfor %}];
+  let current = null;
+
+  function params(tr, extra) {
+    const p = new URLSearchParams(period);
+    p.set('platform', tr.dataset.platform); p.set('fund', tr.dataset.fund); p.set('group', tr.dataset.group);
+    Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+    return p;
+  }
+
+  function paint(el, status) {
+    STATUS.forEach(s => el.classList.remove('st-' + s));
+    el.classList.add('st-' + status);
+  }
+
+  function applyRow(tr, j) {
+    tr.dataset.status = j.status;
+    paint(tr, j.status);
+    const sel = tr.querySelector('.status-select');
+    sel.value = j.status; paint(sel, j.status);
+    tr.querySelector('.row-note').hidden = !j.has_note;
+    const popSel = body.querySelector('[data-status]');
+    if (popSel && current === tr) { popSel.value = j.status; paint(popSel, j.status); }
+    counts(); filter();
+  }
+
+  async function post(tr, data) {
+    const r = await fetch(url, { method: 'POST', headers: { 'X-CSRFToken': csrf }, body: params(tr, data) });
+    if (!r.ok) { alert('Could not save – please reload the page and try again.'); return null; }
+    const j = await r.json();
+    applyRow(tr, j);
+    return j;
+  }
+
+  async function openRow(tr) {
+    current = tr;
+    body.innerHTML = '<p class="muted">Loading…</p>';
+    dlg.showModal();
+    const r = await fetch(url + '?' + params(tr));
+    body.innerHTML = r.ok ? await r.text() : '<p class="muted">Could not load this row.</p>';
+  }
+
+  // rows: click / Enter opens the pop-up; the platform link and the status dropdown do their own thing
+  table.addEventListener('click', e => {
+    const tr = e.target.closest('tr.trow');
+    if (tr && !e.target.closest('a, select')) openRow(tr);
+  });
+  table.addEventListener('keydown', e => {
+    const tr = e.target.closest('tr.trow');
+    if (tr && e.key === 'Enter' && e.target === tr) openRow(tr);
+  });
+  table.addEventListener('change', e => {
+    if (e.target.matches('.status-select')) post(e.target.closest('tr'), { action: 'status', status: e.target.value });
+  });
+
+  // pop-up: status, progress and note save without leaving it
+  body.addEventListener('change', e => {
+    if (e.target.matches('[data-status]') && current) post(current, { action: 'status', status: e.target.value });
+  });
+  body.addEventListener('submit', async e => {
+    e.preventDefault();
+    const form = e.target;
+    const j = await post(current, { action: form.dataset.action, ...Object.fromEntries(new FormData(form)) });
+    if (j) {
+      body.innerHTML = j.html;
+      if (form.dataset.action === 'note') {
+        const btn = body.querySelector('[data-action=note] .btn');
+        if (btn) { btn.textContent = 'Saved ✓'; setTimeout(() => { btn.textContent = 'Save note'; }, 1500); }
+      }
+    }
+  });
+  body.addEventListener('click', e => { if (e.target.closest('[data-close]')) dlg.close(); });
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // click outside closes
+  dlg.addEventListener('close', () => { if (current) current.focus(); });
+
+  // status boxes: counts and click-to-filter
+  let show = 'all';
+  function counts() {
+    STATUS.forEach(s => {
+      const el = document.querySelector('[data-count="' + s + '"]');
+      if (el) el.textContent = table.querySelectorAll('tr.trow[data-status="' + s + '"]').length;
+    });
+  }
+  function filter() {
+    let n = 0;
+    table.querySelectorAll('tr.trow').forEach(tr => { tr.hidden = show !== 'all' && tr.dataset.status !== show; n += !tr.hidden; });
+    table.querySelector('tr.no-match').hidden = n > 0 || !table.querySelector('tr.trow');
+  }
+  document.querySelectorAll('.status-kpis [data-filter]').forEach(b => b.addEventListener('click', () => {
+    show = b.dataset.filter === show ? 'all' : b.dataset.filter;
+    document.querySelectorAll('.status-kpis [data-filter]').forEach(x => x.classList.toggle('on', x.dataset.filter === show));
+    filter();
+  }));
+})();
+</script>
 {% endblock %}

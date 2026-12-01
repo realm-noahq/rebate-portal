@@ -206,3 +206,15 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 .theme-toggle .i-sun { display: none; }
 :root[data-theme="dark"] .theme-toggle .i-sun { display: block; }
 :root[data-theme="dark"] .theme-toggle .i-moon { display: none; }
+
+/* ---- filter bar on Edit data lists (same look as Master data / Tracker) ---- */
+.rh-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 0 0 12px; }
+.rh-filters label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--rh-muted); font-weight: 400; }
+.rh-filters input[type=search], .rh-filters select { font: inherit; font-size: 14px; padding: 6px 8px; min-width: 150px; max-width: 260px;
+  border: 1px solid var(--rh-field-line); border-radius: 6px; background: var(--rh-field); color: var(--rh-text); }
+.rh-filters input[type=search] { min-width: 220px; }
+.rh-filters select.on { border-color: var(--rh-accent); box-shadow: inset 0 0 0 1px var(--rh-accent); }
+.rh-filters .rh-clear { align-self: end; padding: 6px 4px; font-size: 13px; }
+.rh-filters .rh-count { align-self: end; margin-left: auto; padding: 6px 0; font-size: 12px; color: var(--rh-muted); }
+.rh-filters.busy { opacity: .6; pointer-events: none; }
+#changelist.filtered .changelist-form-container { margin-right: 0; }

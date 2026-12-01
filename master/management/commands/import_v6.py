@@ -21,20 +21,20 @@ from master.rates import RateBook
 
 REASON = "Imported from v6 master workbook"
 
-# What we know about each platform from the Q3 2026 tracker: display name and data source.
+# Display name for each platform, from the Q3 2026 tracker.
 PLATFORM_META = {
-    "Hub": ("HUB24", Platform.PLATFORM_DATA),
-    "Netwealth": ("Netwealth", Platform.PLATFORM_DATA),
-    "Praemium": ("Praemium / Powerwrap", Platform.PLATFORM_DATA),
-    "Insignia": ("Insignia", Platform.PLATFORM_DATA),
-    "Mason_Stevens": ("Mason Stevens", Platform.STATEMENT_ONLY),
-    "AMP": ("AMP (NMMT)", Platform.PLATFORM_DATA),
-    "Macquarie": ("Macquarie Wrap", Platform.PLATFORM_DATA),
-    "CFS": ("CFS (FNZ)", Platform.PLATFORM_DATA),
-    "BT_Panorama": ("BT Panorama", Platform.PLATFORM_DATA),
-    "Direct_clients": ("Direct clients", Platform.REGISTRY),
-    "Pitcher_Partners": ("Pitcher Partners", Platform.REGISTRY),
-    "AMM": ("AMM", Platform.STATEMENT_ONLY),
+    "Hub": "HUB24",
+    "Netwealth": "Netwealth",
+    "Praemium": "Praemium / Powerwrap",
+    "Insignia": "Insignia",
+    "Mason_Stevens": "Mason Stevens",
+    "AMP": "AMP (NMMT)",
+    "Macquarie": "Macquarie Wrap",
+    "CFS": "CFS (FNZ)",
+    "BT_Panorama": "BT Panorama",
+    "Direct_clients": "Direct clients",
+    "Pitcher_Partners": "Pitcher Partners",
+    "AMM": "AMM",
 }
 
 
@@ -160,8 +160,8 @@ class Command(BaseCommand):
         contacts = {txt(r[9]): txt(r[10]) for r in rows[1:] if txt(r[9])}
         order = [txt(r[5]) for r in rows[1:] if txt(r[5])]
         for name in order:
-            disp, src = PLATFORM_META.get(name, (name, Platform.PLATFORM_DATA))
-            p = Platform(name=name, display_name=disp, data_source=src,
+            disp = PLATFORM_META.get(name, name)
+            p = Platform(name=name, display_name=disp,
                          contact_emails=contacts.get(name, ""))
             p._change_reason = REASON
             p.save()

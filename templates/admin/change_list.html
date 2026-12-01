@@ -1,0 +1,5 @@
+{% extends "admin/change_list.html" %}
+{% load rebate %}
+{# Filters as a bar of dropdowns above the list, like Master data and Tracker; no side panel. #}
+{% block search %}{% admin_filter_bar cl %}{% endblock %}
+{% block filters %}{% endblock %}

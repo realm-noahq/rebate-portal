@@ -37,18 +37,8 @@ class Fund(models.Model):
 
 
 class Platform(models.Model):
-    PLATFORM_DATA = "platform_data"
-    STATEMENT_ONLY = "statement_only"
-    REGISTRY = "registry"
-    DATA_SOURCE_CHOICES = [
-        (PLATFORM_DATA, "Platform provides data file"),
-        (STATEMENT_ONLY, "Statement / invoice only (manual amount)"),
-        (REGISTRY, "Registry reports (Boardroom)"),
-    ]
-
     name = models.CharField(max_length=60, unique=True, help_text="Short key, e.g. Hub, Netwealth, BT_Panorama.")
     display_name = models.CharField(max_length=120, blank=True)
-    data_source = models.CharField(max_length=20, choices=DATA_SOURCE_CHOICES, default=PLATFORM_DATA)
     contact_emails = models.TextField("Platform contact", blank=True,
                                       help_text="Who to email at the platform about rebate data, e.g. admin@hub24.com.au.")
     notes = models.TextField(blank=True)

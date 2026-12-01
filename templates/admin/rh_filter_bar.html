@@ -1,0 +1,26 @@
+{# Filter bar for Edit data lists (see admin_filter_bar in master/templatetags/rebate.py). #}
+<form class="rh-filters" method="get" role="search">
+  {% if cl.search_fields %}
+  <label>Search <input type="search" name="{{ search_var }}" value="{{ cl.query }}" placeholder="Search…" autocomplete="off"></label>
+  {% endif %}
+  {% for f in filters %}
+  <label>{{ f.title }}
+    <select data-filter aria-label="{{ f.title }}" class="{% if f.active %}on{% endif %}">
+      {% for o in f.options %}<option value="{{ o.qs }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+    </select></label>
+  {% endfor %}
+  {% for k, v in hidden %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  {% if filtered %}<a class="rh-clear" href="{{ clear_qs }}">&times; Clear filters</a>{% endif %}
+  <span class="rh-count">{{ cl.result_count }}{% if cl.result_count != cl.full_result_count %} of {{ cl.full_result_count }}{% endif %} shown</span>
+</form>
+<script>
+(function () {
+  const form = document.currentScript.previousElementSibling;
+  // a dropdown applies straight away; search applies on Enter, or when the box is cleared
+  form.addEventListener('change', e => {
+    if (e.target.matches('[data-filter]')) { form.classList.add('busy'); location.search = e.target.value; }
+    else if (e.target.type === 'search') { form.classList.add('busy'); form.submit(); }
+  });
+  form.addEventListener('search', e => { if (!e.target.value) { form.classList.add('busy'); form.submit(); } }, true);
+})();
+</script>

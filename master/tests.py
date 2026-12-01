@@ -144,6 +144,31 @@ class PageTests(TestCase):
         self.assertNotContains(self.client.get("/admin/master/platform/"), "Data source")
         self.assertNotContains(self.client.get(f"/admin/master/platform/{self.hub.pk}/change/"), 'name="data_source"')
 
+    def test_edit_data_filter_bar(self):
+        from .models import CodeMapping
+        CodeMapping.objects.create(platform=self.hub, code="CHR001", group=self.evi)
+        CodeMapping.objects.create(platform=self.nw, code="ALLINV", group=self.evi)
+        unused_platform = Platform.objects.create(name="No mappings")
+        unused = RebateGroup.objects.create(name="Unused group")
+        page = self.client.get("/admin/master/codemapping/")
+        # filters are a bar of dropdowns above the list, not Django's side panel
+        self.assertContains(page, 'class="rh-filters"')
+        self.assertNotContains(page, 'id="changelist-filter"')
+        # only platforms and groups that have code mappings are offered
+        self.assertContains(page, f'?platform__id__exact={self.hub.pk}"')
+        self.assertContains(page, f'?platform__id__exact={self.nw.pk}"')
+        self.assertNotContains(page, f'?platform__id__exact={unused_platform.pk}"')
+        self.assertNotContains(page, unused.name)
+        # picking one filters the list; Clear filters appears
+        page = self.client.get(f"/admin/master/codemapping/?platform__id__exact={self.nw.pk}")
+        self.assertContains(page, "1 of 2 shown")
+        self.assertContains(page, "Clear filters")
+        # search keeps the filters (hidden fields) and lists with no filters still get the search box
+        page = self.client.get(f"/admin/master/codemapping/?platform__id__exact={self.hub.pk}&q=CHR")
+        self.assertContains(page, f'<input type="hidden" name="platform__id__exact" value="{self.hub.pk}">')
+        self.assertContains(page, "1 of 2 shown")
+        self.assertContains(self.client.get("/admin/master/fund/"), 'class="rh-filters"')
+
     def test_excel_exports(self):
         for name, params in (("lines", {"format": "xlsx"}), ("quarter", {"year": 2026, "q": 3, "format": "xlsx"})):
             resp = self.client.get(reverse(f"master:{name}"), params)
@@ -533,7 +558,7 @@ class DirectClientTests(TestCase):
     def setUpTestData(cls):
         RateEngineTests.setUpTestData.__func__(cls)
         from .models import DirectClient
-        cls.direct = Platform.objects.create(name="Direct_clients", data_source=Platform.REGISTRY)
+        cls.direct = Platform.objects.create(name="Direct_clients")
         cls.apex = DirectClient.objects.create(group=cls.evi, investor_name="Apex Fund Services",
                                                investor_number="U0013199817", bank_details="BSB 062-000",
                                                contact_emails="a@apex.com")

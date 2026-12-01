@@ -67,3 +67,28 @@ def vstatic(path):
     from django.templatetags.static import static
     found = finders.find(path)
     return f"{static(path)}?v={int(os.path.getmtime(found))}" if found else static(path)
+
+
+@register.inclusion_tag("admin/rh_filter_bar.html")
+def admin_filter_bar(cl):
+    """Edit data lists: the filters as a bar of dropdowns above the list (like Master data and Tracker) instead of
+    Django's side panel. Each option is the query string Django's own filter would link to."""
+    from django.contrib.admin.views.main import IGNORED_PARAMS, SEARCH_VAR
+    filters = []
+    for spec in cl.filter_specs:
+        options = []
+        for c in spec.choices(cl):
+            label = str(c["display"])
+            if label in ("-", "–", "", "None"):
+                label = "(none)"
+            options.append({"label": label, "qs": c["query_string"], "selected": c["selected"]})
+        title = str(spec.title)
+        filters.append({"title": title[:1].upper() + title[1:], "options": options,
+                        "active": any(o["selected"] for o in options[1:])})
+    keep = {k: v for k, v in cl.params.items() if k in IGNORED_PARAMS and k != SEARCH_VAR}   # pop-up flags etc.
+    return {
+        "cl": cl, "filters": filters, "search_var": SEARCH_VAR,
+        "hidden": [(k, v) for k, v in cl.params.items() if k != SEARCH_VAR],
+        "filtered": bool(cl.query) or any(f["active"] for f in filters),
+        "clear_qs": "?" + "&".join(f"{k}={v}" for k, v in keep.items()),
+    }

@@ -93,7 +93,9 @@ class CodeMappingInline(admin.TabularInline):
 class RebateLineAdmin(ReachedFromTabsMixin, BaseAdmin):
     list_display = ["row_id", "platform", "fund_short", "group", "label", "portfolio_code", "start_date", "end_date",
                     "rate_today"]
-    list_filter = [StatusFilter, "platform", "fund", "group"]
+    # only values that have lines (as on Master data)
+    list_filter = [StatusFilter, ("platform", admin.RelatedOnlyFieldListFilter),
+                   ("fund", admin.RelatedOnlyFieldListFilter), ("group", admin.RelatedOnlyFieldListFilter)]
     search_fields = ["row_id", "dealer_group", "managed_portfolio", "portfolio_code", "group__name", "note"]
     list_select_related = ["fund", "platform", "group"]
     autocomplete_fields = ["group", "direct_client"]
@@ -182,7 +184,6 @@ class FundAdmin(BaseAdmin):
 class PlatformAdmin(BaseAdmin):
     list_display = ["name", "display_name", "contact", "line_count"]
     search_fields = ["name", "display_name"]
-    exclude = ["data_source"]   # how data arrived in the Excel process; not used by the app
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(n=Count("lines"))
@@ -214,7 +215,8 @@ class RebateGroupAdmin(BaseAdmin):
 @admin.register(CodeMapping)
 class CodeMappingAdmin(BaseAdmin):
     list_display = ["platform", "code", "group", "line", "description"]
-    list_filter = ["platform", "group"]
+    # only platforms and groups that have code mappings
+    list_filter = [("platform", admin.RelatedOnlyFieldListFilter), ("group", admin.RelatedOnlyFieldListFilter)]
     search_fields = ["code", "group__name", "description", "line__row_id"]
     autocomplete_fields = ["group", "line"]
     list_select_related = ["platform", "group", "line"]

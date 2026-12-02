@@ -124,7 +124,7 @@ class PageTests(TestCase):
         self.assertContains(resp, "Rate change in quarter: 3 bps → 4 bps from 01/08")
 
     def test_theme_switch_on_every_page(self):
-        # light / dark switch at the top right of the app tabs and the Edit data pages; theme set in <head>
+        # light / dark switch at the top right of the app tabs and the Reference data pages; theme set in <head>
         for url in (reverse("master:overview"), reverse("master:lines"), reverse("master:rates"),
                     reverse("master:quarter"), reverse("master:add_lines"), "/admin/", "/admin/master/rebategroup/"):
             page = self.client.get(url)
@@ -208,13 +208,94 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get("/admin/master/ratecardentry/").status_code, 404)   # rate card: Rates tab
         self.assertNotContains(self.client.get("/admin/master/rebateline/add/"), "overrides-TOTAL_FORMS")
         self.assertNotContains(self.client.get(f"/admin/master/rebateline/{self.line.pk}/change/"), "overrides-TOTAL_FORMS")
-        # Edit data home lists only what has no tab of its own; lines and rate card forms still open from the tabs
+        # Reference data home lists only what has no tab of its own; lines and rate card forms still open from the tabs
         home = self.client.get("/admin/")
         for hidden in ("/admin/master/rebateline/", "/admin/master/ratecardentry/", "/admin/master/rateoverride/"):
             self.assertNotContains(home, f'href="{hidden}"')
         for shown in ("/admin/master/codemapping/", "/admin/master/fund/", "/admin/master/platform/",
                       "/admin/master/rebategroup/"):
             self.assertContains(home, f'href="{shown}"')
+
+    def test_direct_client_form(self):
+        from .models import DirectClient
+        dc = DirectClient.objects.create(group=self.evi, investor_name="Apex", bank_details="CBA\nBSB 062-000")
+        self.line.direct_client = dc
+        self.line.save()
+        page = self.client.get(f"/admin/master/directclient/{dc.pk}/change/")
+        # the lines paid to the client: a compact table, Row ID opens the line and comes back here
+        self.assertContains(page, '<table class="rh-mini">')
+        self.assertContains(page, f'href="/admin/master/rebateline/{self.line.pk}/change/?next=/admin/master/directclient/{dc.pk}/change/">{self.line.row_id}</a>')
+        self.assertContains(page, '<span class="rh-st on">Active</span>', html=True)
+        self.assertNotContains(page, "inlinechangelink")          # no old-style inline with a pencil link
+        # text boxes start three lines tall
+        self.assertContains(page, 'name="bank_details" cols="60" rows="3"')
+        empty = self.client.get("/admin/master/directclient/add/")
+        self.assertContains(empty, "No master lines point to this client yet")
+        # the investor number (Boardroom Unitholder ID) is required
+        self.assertContains(empty, "Boardroom Unitholder ID, e.g. U0013707570.")
+        resp = self.client.post("/admin/master/directclient/add/", {"group": self.evi.pk, "investor_name": "No number"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "This field is required.")
+        self.assertFalse(DirectClient.objects.filter(investor_name="No number").exists())
+        # one Save button on the edit forms
+        for page in (page, empty, self.client.get("/admin/master/platform/add/")):
+            self.assertContains(page, 'name="_save"')
+            self.assertNotContains(page, 'name="_addanother"')
+            self.assertNotContains(page, 'name="_continue"')
+
+    def test_history_page(self):
+        p = self.hub
+        p.display_name = "HUB24"
+        p.save()
+        p.display_name = ""
+        p._change_reason = "Name cleared"
+        p.save()
+        page = self.client.get(f"/admin/master/platform/{p.pk}/history/")
+        self.assertContains(page, '<table id="change-history" class="rh-history">')
+        self.assertContains(page, '<span class="h-badge h-~">Changed</span>')
+        self.assertContains(page, "Name cleared")
+        self.assertContains(page, '<span class="h-new">(blank)</span>', html=True)
+        self.assertContains(page, ">System</span>")          # no person behind it: not "None"
+        self.assertNotContains(page, "<td>None</td>")
+        # clicking a date opens that version (it used to fail on the Back button)
+        version = p.history.earliest("history_date")
+        page = self.client.get(f"/admin/master/platform/{p.pk}/history/{version.history_id}/")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, f'href="/admin/master/platform/{p.pk}/history/"')
+        self.assertContains(page, "Back to History")
+
+    def test_reference_data_home(self):
+        from django.contrib.admin.models import CHANGE, LogEntry
+        from django.contrib.contenttypes.models import ContentType
+        home = self.client.get("/admin/")
+        self.assertContains(home, "<h1>Reference data</h1>", html=True)
+        self.assertContains(home, ">Reference data</a>")       # the tab's name in the top bar
+        self.assertNotContains(home, "Edit data")
+        # a card per list, in a set order, each with its count and Open / Add links
+        text = home.content.decode()
+        titles = [f'<span class="rh-card-title">{t}</span>' for t in
+                  ("Rebate groups", "Platforms", "Funds", "Code mappings", "Direct clients")]
+        self.assertEqual([text.index(t) for t in titles], sorted(text.index(t) for t in titles))
+        self.assertContains(home, f"<b>{Platform.objects.count()}</b> record")
+        # the whole card opens the list; no separate Add / Open buttons
+        self.assertContains(home, '<a class="rh-card" href="/admin/master/platform/">')
+        self.assertNotContains(home, "rh-pill")
+        # recent actions: what, what kind, when, with an icon per kind
+        self.assertContains(home, "Recent actions")
+        LogEntry.objects.create(user_id=home.wsgi_request.user.pk, content_type=ContentType.objects.get_for_model(Platform),
+                                object_id=str(self.hub.pk), object_repr="Hub", action_flag=CHANGE)
+        home = self.client.get("/admin/")
+        self.assertContains(home, '<li class="k-change">')
+        self.assertContains(home, f'<a href="/admin/master/platform/{self.hub.pk}/change/">Hub</a>')
+        self.assertContains(home, "Changed · Platform · <time")
+        self.assertContains(home, "just now")
+        # the admin's section page goes to the home page
+        self.assertRedirects(self.client.get("/admin/master/"), "/admin/", fetch_redirect_response=False)
+        # the old coloured icons are replaced by line icons on the forms
+        from django.contrib.staticfiles import finders
+        css = open(finders.find("master/admin-extra.css"), encoding="utf-8").read()
+        self.assertIn("a.related-widget-wrapper-link.change-related { --ico: var(--ico-pencil); }", css)
+        self.assertIn("a.related-widget-wrapper-link img { display: none; }", css)
 
     def test_delete_button_asks_to_confirm(self):
         g = RebateGroup.objects.create(name="Temp group")
@@ -227,7 +308,7 @@ class PageTests(TestCase):
 
     def test_back_links(self):
         self.assertContains(self.client.get("/admin/master/codemapping/add/"), "Back to Code mappings")
-        self.assertContains(self.client.get("/admin/master/codemapping/"), "Back to Edit data")
+        self.assertContains(self.client.get("/admin/master/codemapping/"), "Back to Reference data")
         resp = self.client.get("/admin/master/rebateline/add/?next=/lines/%3Fplatform%3D1")
         self.assertContains(resp, 'href="/lines/?platform=1"')
         # never send people off-site

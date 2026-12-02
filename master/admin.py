@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected as django_delete_selected
 from django.contrib.auth.models import Group, User
+from django.db import models
 from django.db.models import Count, Q
 from django.http import HttpResponseRedirect
 from django.urls import reverse
@@ -17,7 +18,7 @@ from .templatetags.rebate import safe_next
 
 admin.site.site_header = "Rebate Portal"
 admin.site.site_title = "Rebate Portal"
-admin.site.index_title = "Edit data"
+admin.site.index_title = "Reference data"
 admin.site.site_url = "/"
 admin.site.enable_nav_sidebar = False  # the top bar and Back button do this job
 
@@ -39,7 +40,15 @@ admin.site.add_action(delete_selected, "delete_selected")
 
 
 class BaseAdmin(SimpleHistoryAdmin):
-    """After Save, go back to the page you came from (?next=...) instead of the admin list."""
+    """After Save, go back to the page you came from (?next=...) instead of the admin list.
+    Text boxes start three lines tall (Django's default is ten) and grow as you type."""
+
+    formfield_overrides = {models.TextField: {"widget": forms.Textarea(attrs={"rows": 3, "cols": 60})}}
+
+    def render_change_form(self, request, context, *args, **kwargs):
+        # one Save button: no "Save and add another" / "Save and continue editing"
+        context.update(show_save_and_add_another=False, show_save_and_continue=False)
+        return super().render_change_form(request, context, *args, **kwargs)
 
     def _next_redirect(self, request, obj, verb):
         nxt = safe_next(request)
@@ -75,7 +84,7 @@ class StatusFilter(admin.SimpleListFilter):
 
 
 class ReachedFromTabsMixin:
-    """Not listed on the Edit data home – these are added and edited from their own tabs
+    """Not listed on the Reference data home – these are added and edited from their own tabs
     (Master data, Rates), which open these forms directly. The forms themselves still work."""
 
     def has_module_permission(self, request):
@@ -227,22 +236,6 @@ class CodeMappingAdmin(BaseAdmin):
 
 
 # ---- Direct clients: clients paid directly, with their current details -----------------------------------
-class DirectClientLineInline(admin.TabularInline):
-    """The master lines paid to this client (read only here – edit them in Master data)."""
-    model = RebateLine
-    fk_name = "direct_client"
-    extra = 0
-    can_delete = False
-    show_change_link = True
-    fields = ["row_id", "fund", "platform", "start_date", "end_date"]
-    readonly_fields = fields
-    verbose_name = "master line"
-    verbose_name_plural = "Master lines paid to this client"
-
-    def has_add_permission(self, request, obj=None):
-        return False
-
-
 @admin.register(DirectClient)
 class DirectClientAdmin(BaseAdmin):
     list_display = ["group", "investor_name", "investor_number", "line_list", "has_bank", "contact_emails"]
@@ -254,8 +247,37 @@ class DirectClientAdmin(BaseAdmin):
         (None, {"fields": ["group"]}),
         ("Investor", {"fields": ["investor_name", "investor_number"]}),
         ("Payment and contacts", {"fields": ["bank_details", "contact_emails", "notes"]}),
+        ("Master lines paid to this client", {"fields": ["paid_lines"]}),
     ]
-    inlines = [DirectClientLineInline]
+    readonly_fields = ["paid_lines"]
+
+    @admin.display(description="")
+    def paid_lines(self, obj):
+        """A compact table of the lines that point here: Row ID (opens the line), platform, fund, portfolio,
+        dates and status today. Lines are edited from Master data, so this is read only."""
+        lines = sorted(obj.lines.select_related("platform", "fund"), key=lambda l: l.row_id) if obj and obj.pk else []
+        if not lines:
+            return format_html('<p class="rh-mini-note">No master lines point to this client yet. Pick this client '
+                               "in a line's <b>Direct client</b> box (Master data → open the line).</p>")
+        today = date.today()
+        back = reverse("admin:master_directclient_change", args=[obj.pk])
+
+        def status(l):
+            if l.end_date and l.end_date <= today:
+                return "off", "Removed"
+            if l.start_date and l.start_date > today:
+                return "soon", "Not started"
+            return "on", "Active"
+        rows = format_html_join("", '<tr><td><a href="{}?next={}">{}</a></td><td>{}</td><td>{}</td><td>{}</td>'
+                                '<td>{}</td><td>{}</td><td><span class="rh-st {}">{}</span></td></tr>', (
+            (reverse("admin:master_rebateline_change", args=[l.pk]), back, l.row_id, l.platform.name,
+             l.fund.short_name or l.fund.code, l.managed_portfolio or l.dealer_group or "–",
+             l.start_date.strftime("%d/%m/%Y") if l.start_date else "–",
+             l.end_date.strftime("%d/%m/%Y") if l.end_date else "–", *status(l)) for l in lines))
+        return format_html('<table class="rh-mini"><thead><tr><th>Row ID</th><th>Platform</th><th>Fund</th>'
+                           '<th>Portfolio / client</th><th>Start</th><th>End</th><th>Status</th></tr></thead>'
+                           '<tbody>{}</tbody></table><p class="rh-mini-note">Click a Row ID to open the line. '
+                           'Lines are added and ended on Master data.</p>', rows)
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("lines")

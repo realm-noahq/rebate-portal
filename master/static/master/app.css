@@ -9,6 +9,7 @@
   --field: #ffffff; --field-line: #cdd3dd; --head-bg: #fafbfc; --row-hover: #f3f6fb;
   --pending-bg: #fffaf0; --pending-hover: #fff3dc; --warn-line: #f3d9a8; --nomatch-bg: #fff6e5;
   --progress-ink: #1d4f91; --check-ink: #8a5300; --done-ink: #18794e; --shadow: rgba(16, 24, 40, .25);
+  --scroll-thumb: #b3bccb;
 }
 /* Dark mode: the theme switch in the top bar sets data-theme on <html> (master/static/master/theme.js) */
 :root[data-theme="dark"] {
@@ -21,6 +22,7 @@
   --field: #1d2430; --field-line: #3a4556; --head-bg: #1b222d; --row-hover: #1f2834;
   --pending-bg: #2b2416; --pending-hover: #352c19; --warn-line: #6a5220; --nomatch-bg: #3a2c12;
   --progress-ink: #e3eeff; --check-ink: #ffe3a6; --done-ink: #d6f6e4; --shadow: rgba(0, 0, 0, .55);
+  --scroll-thumb: #465265;
   /* Tracker status colours: strong enough to stand out from the dark panels, with light text */
   --st-progress: #2a5aa6; --st-progress-line: #5b8fe0; --st-check: #6b4f12; --st-check-line: #c0943a;
   --st-done: #1d5a3c; --st-done-line: #48a874;
@@ -57,6 +59,14 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: upp
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:hover td { background: var(--row-hover); }
 .scroll { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 8px; }
+/* the scroll bar runs beside the rows only, starting below the header (scroll.js sets --head-h); Chrome / Edge */
+.scroll::-webkit-scrollbar { width: 12px; height: 12px; }
+.scroll::-webkit-scrollbar-track { background: transparent; margin-top: var(--head-h, 0px); }
+.scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 6px; border: 3px solid var(--panel); }
+.scroll::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+.scroll::-webkit-scrollbar-corner { background: transparent; }
+/* room between the last column and the scroll bar */
+.scroll th:last-child, .scroll td:last-child { padding-right: 20px; }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; white-space: nowrap; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); }
 .pill.warn { background: var(--warn-bg); color: var(--warn); }

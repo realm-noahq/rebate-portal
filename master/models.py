@@ -74,8 +74,7 @@ class DirectClient(models.Model):
     group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="direct_clients",
                               verbose_name="Rebate group")
     investor_name = models.CharField(max_length=200, blank=True, help_text="The account name on the registry.")
-    investor_number = models.CharField(max_length=60, blank=True,
-                                       help_text="Registry holder number, e.g. U0013707570.")
+    investor_number = models.CharField(max_length=60, help_text="Boardroom Unitholder ID, e.g. U0013707570.")
     bank_details = models.TextField("Bank details for payment", blank=True,
                                     help_text="BSB, account number, account name and any payment reference.")
     contact_emails = models.TextField(blank=True, help_text="Who receives the rebate statement.")

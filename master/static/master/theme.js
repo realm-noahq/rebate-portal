@@ -1,4 +1,4 @@
-/* Light / dark mode. Loaded in <head> on every page (app tabs and Edit data) so the theme is set before the page
+/* Light / dark mode. Loaded in <head> on every page (app tabs and Reference data) so the theme is set before the page
    is drawn. The choice is kept in this browser; until someone picks one, the computer's own setting is used. */
 (function () {
   const KEY = 'rh-theme';

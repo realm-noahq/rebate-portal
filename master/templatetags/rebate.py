@@ -48,16 +48,22 @@ def back_link(context):
     """Back button for the edit screens.
 
     1. If the page was opened from somewhere with ?next=..., go back there.
-    2. On an add / edit / delete / history page, go back to that list (keeping its filters).
-    3. On a list page or section page, go back to the Edit data home.
+    2. On an add / edit / delete / history page, go back to that list (keeping its filters);
+       on a past version, go back to the record's history.
+    3. On a list page or section page, go back to the Reference data home.
     """
     request = context.get("request")
     nxt = safe_next(request)
     if nxt:
         return format_html(BACK, nxt, "Back")
     opts = context.get("opts")
+    original_opts = context.get("original_opts")
+    if original_opts is not None and context.get("object_id"):
+        # a past version (History → click a date): back to that record's history
+        url = reverse(f"admin:{original_opts.app_label}_{original_opts.model_name}_history", args=[context["object_id"]])
+        return format_html(BACK, url, "Back to History")
     if context.get("cl") is not None or (opts is None and context.get("app_label")):
-        return format_html(BACK, reverse("admin:index"), "Back to Edit data")
+        return format_html(BACK, reverse("admin:index"), "Back to Reference data")
     if opts is not None:
         url = reverse(f"admin:{opts.app_label}_{opts.model_name}_changelist")
         url = add_preserved_filters({"preserved_filters": context.get("preserved_filters"), "opts": opts}, url)
@@ -77,7 +83,7 @@ def vstatic(path):
 
 @register.inclusion_tag("admin/rh_filter_bar.html")
 def admin_filter_bar(cl):
-    """Edit data lists: the filters as a bar of dropdowns above the list (like Master data and Tracker) instead of
+    """Reference data lists: the filters as a bar of dropdowns above the list (like Master data and Tracker) instead of
     Django's side panel. Each option is the query string Django's own filter would link to."""
     from django.contrib.admin.views.main import IGNORED_PARAMS, SEARCH_VAR
     filters = []
@@ -98,3 +104,58 @@ def admin_filter_bar(cl):
         "filtered": bool(cl.query) or any(f["active"] for f in filters),
         "clear_qs": "?" + "&".join(f"{k}={v}" for k, v in keep.items()),
     }
+
+
+# ---- Reference data home (templates/admin/index.html) -----------------------------------------------------------
+# One card per list, in this order, with a line on what it's for. Anything else registered later still shows,
+# after these, with no description.
+REFERENCE_CARDS = [
+    ("rebategroup", "users", "Who rebates are paid for. Rates are set per group × fund on the Rates tab."),
+    ("platform", "layers", "Where the funds are held, with names and contacts."),
+    ("fund", "pie", "Our funds, with APIR codes and short names."),
+    ("codemapping", "link", "Platform portfolio codes matched to a rebate group (and line)."),
+    ("directclient", "user", "Investors paid directly, with registry, bank and contact details."),
+]
+
+
+@register.simple_tag
+def reference_cards(app_list):
+    """The Reference data lists as cards: name, icon, what it's for, how many records, list and add links."""
+    found = {m["object_name"].lower(): (app, m) for app in app_list for m in app["models"]}
+    meta = {k: (icon, text) for k, icon, text in REFERENCE_CARDS}
+    order = list(meta) + sorted(k for k in found if k not in meta)
+    cards = []
+    for key in order:
+        if key not in found:
+            continue
+        app, m = found[key]
+        icon, text = meta.get(key, ("list", ""))
+        cards.append({"name": m["name"], "icon": icon, "text": text, "count": m["model"]._default_manager.count(),
+                      "list_url": m.get("admin_url"), "add_url": m.get("add_url")})
+    return cards
+
+
+@register.simple_tag(takes_context=True)
+def recent_changes(context, limit=10):
+    """The signed-in person's latest changes on these pages (Django's admin log), newest first."""
+    from django.contrib.admin.models import ADDITION, DELETION, LogEntry
+    user = context["request"].user
+    entries = LogEntry.objects.filter(user_id=user.pk).select_related("content_type")[:limit]
+    out = []
+    for e in entries:
+        kind = {ADDITION: "add", DELETION: "delete"}.get(e.action_flag, "change")
+        out.append({"kind": kind, "verb": {"add": "Added", "delete": "Deleted", "change": "Changed"}[kind],
+                    "what": e.object_repr, "url": None if kind == "delete" else e.get_admin_url() or None,
+                    "type": str(e.content_type.model_class()._meta.verbose_name).capitalize()
+                    if e.content_type and e.content_type.model_class() else "",
+                    "when": e.action_time, "ago": _ago(e.action_time)})
+    return out
+
+
+def _ago(when):
+    """'just now', '5 minutes ago', '2 hours ago', '3 days ago' – the largest unit only."""
+    from django.utils import timezone
+    from django.utils.timesince import timesince
+    if (timezone.now() - when).total_seconds() < 60:
+        return "just now"
+    return timesince(when, depth=1) + " ago"

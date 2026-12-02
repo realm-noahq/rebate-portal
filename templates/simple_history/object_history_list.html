@@ -1,0 +1,48 @@
+{% load i18n admin_urls %}
+{% load url from simple_history_compat %}
+{# History of one record (replaces django-simple-history's table): when, what happened, who, why, and what changed. #}
+<table id="change-history" class="rh-history">
+  <thead>
+    <tr>
+      <th scope="col" class="h-when">When</th>
+      <th scope="col" class="h-what">What happened</th>
+      <th scope="col" class="h-who">By</th>
+      <th scope="col" class="h-why">Reason</th>
+      <th scope="col">Changes</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for record in page_obj %}
+      <tr>
+        <td class="h-when"><a href="{% url opts|admin_urlname:'simple_history' object.pk record.pk %}"
+          title="Open this version – you can restore it from there">{{ record.history_date|date:"j M Y, H:i" }}</a></td>
+        <td class="h-what"><span class="h-badge h-{{ record.history_type }}">{% if record.history_type == "+" %}Created{% elif record.history_type == "-" %}Deleted{% else %}Changed{% endif %}</span></td>
+        <td class="h-who">{% if record.history_user %}{{ record.history_user }}{% else %}<span class="h-muted" title="Imported or updated by the system, not typed in by someone">System</span>{% endif %}</td>
+        <td class="h-why">{{ record.history_change_reason|default:"–" }}</td>
+        <td class="h-changes">
+          {% if record.history_delta_changes %}
+            <ul>
+              {% for change in record.history_delta_changes %}
+                <li><b>{{ change.field }}</b>
+                  <span class="h-old">{% if change.old == "" or change.old is None %}(blank){% else %}{{ change.old }}{% endif %}</span>
+                  <span class="h-arrow">→</span>
+                  <span class="h-new">{% if change.new == "" or change.new is None %}(blank){% else %}{{ change.new }}{% endif %}</span></li>
+              {% endfor %}
+            </ul>
+          {% elif record.history_type == "+" %}<span class="h-muted">First version</span>{% else %}<span class="h-muted">–</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="paginator rh-history-foot">
+  {% if pagination_required %}
+    {% for i in page_range %}
+      {% if i == page_obj.paginator.ELLIPSIS %}{{ page_obj.paginator.ELLIPSIS }}
+      {% elif i == page_obj.number %}<span class="this-page">{{ i }}</span>
+      {% else %}<a href="?{{ page_var }}={{ i }}"{% if i == page_obj.paginator.num_pages %} class="end"{% endif %}>{{ i }}</a>{% endif %}
+    {% endfor %}
+  {% endif %}
+  {{ page_obj.paginator.count }} entr{{ page_obj.paginator.count|pluralize:"y,ies" }}
+</p>

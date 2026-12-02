@@ -1,4 +1,4 @@
-/* Right-click menu for the Edit data lists.
+/* Right-click menu for the Reference data lists.
  *
  * Right-click a row: Edit, View history, Delete (this row, or every ticked row if you right-clicked a ticked one),
  * Add new. It reads everything from the page – the row's own link, the Add link and the Delete button – so it works

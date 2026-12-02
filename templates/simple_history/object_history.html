@@ -1,0 +1,15 @@
+{% extends "admin/object_history.html" %}
+{# History page (replaces django-simple-history's): a line on how it works, then the table in object_history_list.html. #}
+{% block content %}
+  <div id="content-main">
+    <p class="rh-history-intro">Every change to this record, newest first.{% if not revert_disabled %} Click a date to open that
+      version – you can restore it from there.{% endif %}</p>
+    <div class="module rh-history-box">
+      {% if page_obj.object_list %}
+        {% include object_history_list_template %}
+      {% else %}
+        <p class="rh-history-intro">No changes recorded yet.</p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

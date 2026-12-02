@@ -16,6 +16,12 @@ def bps(rate):
 
 
 @register.filter
+def money(amount):
+    """1406.95 -> '1,406.95'; None -> ''."""
+    return "" if amount is None else f"{amount:,.2f}"
+
+
+@register.filter
 def index(seq, i):
     """seq|index:n -> seq[n]"""
     try:

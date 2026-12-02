@@ -56,7 +56,7 @@ body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh
 
 /* ---- top bar (same as app.css header.top) ---- */
 .rh-top { background: var(--rh-header); color: #fff; }
-.rh-wrap { max-width: 1400px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 24px; height: 52px; }
+.rh-wrap { max-width: 1760px; margin: 0 auto; padding: 0 32px; display: flex; align-items: center; gap: 24px; height: 52px; }
 /* ".rh-top a:link" beats the admin's general "a:link" colour */
 .rh-top a.rh-brand:link, .rh-top a.rh-brand:visited, .rh-top a.rh-brand:hover { font-weight: 600; font-size: 16px; color: #fff; text-decoration: none; }
 .rh-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
@@ -65,7 +65,7 @@ body { font-family: var(--font-family-primary); font-size: 14px; color: var(--rh
 
 /* ---- page frame ---- */
 #container { min-width: 0; }
-#main { width: 100%; max-width: 1400px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 40px; } /* width: #container is a flex column, so auto margins would shrink it */
+#main { width: 100%; max-width: 1760px; box-sizing: border-box; margin: 0 auto; padding: 20px 32px 40px; } /* width: #container is a flex column, so auto margins would shrink it */
 #content { padding: 0; }
 #content h1 { font-size: 22px; font-weight: 600; color: var(--rh-text); margin: 0 0 16px; }
 #content h2 { font-weight: 600; }

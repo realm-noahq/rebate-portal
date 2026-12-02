@@ -36,7 +36,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 | Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. **Add lines** opens a row to fill in; **+ Add row** adds another, or paste rows from Excel (Fund to Note) and rows are added to fit. Row IDs are given in order on save. |
 | Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), or to remove an entry made by mistake. |
 | Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
-| Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete; the row colour follows). Click a row for its master lines, the rate in the quarter, anything worth checking (⚑), a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status. **Download Excel** gives the tracker's Dashboard columns with status and notes. Status and notes are kept per quarter, with history. |
+| Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete) and type its rebate **amount** straight into the Amount column (Enter saves and moves down). The last column, **Notes**, shows ⚑ for a row worth checking and ✎ for one with progress or a note (hover the heading for what they mean). Click a row for its master lines (and how many), the rate in the quarter, anything worth checking, a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status, and **Total amount** adds up the Amount column for the rows shown. **Download Excel** gives the tracker's Dashboard columns with status, amount and notes. Status, amount and notes are kept per quarter, with history. |
 | Edit data | Groups, platforms, funds, code mappings and direct clients. Lines are added from Master data; rates are managed on the Rates tab. Every change is recorded (History button on each record). |
 
 ## Rules (same as v6)
@@ -111,15 +111,15 @@ Re-import from scratch (this wipes the app's data):
 
 The import re-prices every line and compares it with Excel's own values, then lists anything that differs.
 
-Load a tracker workbook's **Dashboard** sheet into the Tracker (status and note per row; the quarter comes from
+Load a tracker workbook's **Dashboard** sheet into the Tracker (status, rebate amount and note per row; the quarter comes from
 the Quarter end column). Add `--dry-run` first to see what matches without saving:
 
 ```powershell
 .\.venv\Scripts\python manage.py import_tracker_dashboard "data\source\Rebate Tracker Template Q3 2026.xlsx"
 ```
 
-Completed and N/A become Complete. The Dashboard note goes into the row's note, followed by the rebate amount and
-rate-mismatch count. Dashboard rows with no matching Tracker row (same platform, APIR code and rebate group live in
+Completed and N/A become Complete. The rebate amount goes into the Amount column; the Dashboard note goes into the
+row's note, followed by the rate-mismatch count. Dashboard rows with no matching Tracker row (same platform, APIR code and rebate group live in
 the quarter) are listed and skipped.
 
 ## Tests

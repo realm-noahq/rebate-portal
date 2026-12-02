@@ -37,7 +37,7 @@ header.top nav a { color: #c9d4ea; padding: 6px 10px; border-radius: 6px; }
 header.top nav a.on, header.top nav a:hover { color: #fff; background: rgba(255,255,255,.12); text-decoration: none; }
 header.top .user { color: #c9d4ea; font-size: 13px; display: flex; gap: 12px; align-items: center; }
 header.top .user a, header.top .user button { color: #fff; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
-.wrap { max-width: 1400px; margin: 0 auto; padding: 0 20px; }
+.wrap { max-width: 1760px; margin: 0 auto; padding: 0 32px; }   /* wide, with a margin either side on big screens */
 main.wrap { padding-top: 20px; padding-bottom: 40px; }
 h1 { font-size: 22px; margin: 0 0 4px; }
 h2 { font-size: 16px; margin: 0 0 10px; }
@@ -202,6 +202,12 @@ tr.trow { cursor: pointer; }
 tr.trow:hover td { background: var(--row-hover); }
 /* the status colour is on the dropdown only, not the whole row */
 tr.trow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Tracker amount: typed straight into the table */
+.amount-input { font: inherit; font-size: 13px; width: 110px; padding: 3px 6px; text-align: right; border-radius: 6px;
+  border: 1px solid transparent; background: transparent; color: var(--text); font-variant-numeric: tabular-nums; }
+.amount-input:hover { border-color: var(--field-line); }
+.amount-input:focus { border-color: var(--accent); background: var(--field); outline: none; }
+.amount-input.saved { border-color: var(--ok); transition: border-color .2s; }
 .status-select { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); cursor: pointer; }
 .status-select.st-in_progress { background: var(--st-progress); border-color: var(--st-progress-line); color: var(--progress-ink); }
 .status-select.st-eye_check { background: var(--st-check); border-color: var(--st-check-line); color: var(--check-ink); }
@@ -213,13 +219,30 @@ tr.trow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; 
 .swatch.st-complete { background: var(--st-done); border-color: var(--st-done-line); }
 .status-kpis .kpi { text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .status-kpis .kpi:hover { border-color: var(--accent); }
+/* Tracker: total amount above the table, and fixed column widths (Rebate group takes the rest) */
+.table-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 2px 12px; }
+.table-total .lbl { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.table-total .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.table-total .muted { font-size: 12px; }
+#tracker { table-layout: fixed; min-width: 960px; }
+#tracker .c-platform { width: 13%; }
+#tracker .c-fund { width: 13%; }
+#tracker .c-apir { width: 110px; }
+#tracker .c-rate { width: 90px; }
+#tracker .c-amount { width: 140px; }
+#tracker .c-status { width: 185px; }
+#tracker .c-marks { width: 72px; }
 .status-kpis .kpi.on { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); }
-.row-flag { color: var(--warn); margin-left: 4px; cursor: help; }
-.row-note { color: var(--muted); margin-left: 4px; }
+.row-flag { color: var(--warn); cursor: help; }
+.row-note { color: var(--muted); }
+/* Tracker: ⚑ and ✎ in their own column at the end; hover the heading for what they mean */
+th.marks, td.marks { width: 1%; white-space: nowrap; text-align: center; }
+td.marks > span { display: inline-block; width: 16px; text-align: center; }   /* ⚑ then ✎, each in its own slot */
+td.marks > span[hidden] { visibility: hidden; }
+.has-tip { cursor: help; border-bottom: 1px dotted currentColor; }
 .legend { font-size: 12px; margin-top: 8px; line-height: 1.6; }
 .legend > div + div { margin-top: 4px; }
 .legend ul { margin: 2px 0 0; padding-left: 34px; }
-.legend .row-flag, .legend .row-note { display: inline-block; width: 14px; margin-left: 0; text-align: center; }
 dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 48px); background: var(--bg); }
 .modal-pad { padding: 0 0 20px; }
 #row-dialog form { padding: 0; }

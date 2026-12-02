@@ -330,6 +330,8 @@ class TrackerRow(models.Model):
     fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="+")
     group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUSES, default=NOT_STARTED)
+    amount = models.DecimalField("rebate amount ($)", max_digits=14, decimal_places=2, null=True, blank=True,
+                                 help_text="The rebate for this row in the quarter, typed in on the Tracker.")
     note = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     history = HistoricalRecords()

@@ -1,14 +1,16 @@
-"""Load a quarterly tracker workbook's Dashboard sheet into the Tracker (status and note per row).
+"""Load a quarterly tracker workbook's Dashboard sheet into the Tracker (status, amount and note per row).
 
     manage.py import_tracker_dashboard "data/source/Rebate Tracker Template Q3 2026.xlsx" --dry-run
     manage.py import_tracker_dashboard "data/source/Rebate Tracker Template Q3 2026.xlsx"
 
 Each Dashboard row (Fund, APIR code, Quarter end, Platform, Group, Rebate rate, Rate mismatches, Status,
 Rebate Amount, Note) is matched to the Tracker row with the same platform, APIR code and rebate group in that
-quarter. The status is mapped to the Tracker's four; the Dashboard note goes into the row's note with the rebate
-amount and rate-mismatch count after it (the Tracker has no columns for those). The workbook is only read.
+quarter. The status is mapped to the Tracker's four and the rebate amount goes into the Amount column; the Dashboard
+note goes into the row's note with the rate-mismatch count after it (the Tracker has no column for that). The
+workbook is only read.
 """
 from datetime import date, datetime
+from decimal import Decimal
 
 import openpyxl
 from django.core.management.base import BaseCommand, CommandError
@@ -31,7 +33,7 @@ def _key(platform, code, group):
 
 
 class Command(BaseCommand):
-    help = "Import a tracker workbook's Dashboard sheet (status and note) into the Tracker."
+    help = "Import a tracker workbook's Dashboard sheet (status, amount and note) into the Tracker."
 
     def add_arguments(self, parser):
         parser.add_argument("path")
@@ -80,8 +82,9 @@ class Command(BaseCommand):
                     unknown.append(raw)
                     status = TrackerRow.NOT_STARTED
                 extra = []
+                amount = None
                 if amount_col is not None and isinstance(r[amount_col], (int, float)):
-                    extra.append(f"rebate amount ${r[amount_col]:,.2f}")
+                    amount = Decimal(str(r[amount_col])).quantize(Decimal("0.01"))
                 if mismatch_col is not None and isinstance(r[mismatch_col], (int, float)) and r[mismatch_col]:
                     extra.append(f"{r[mismatch_col]:,} rate mismatches")
                 if raw.lower() == "n/a" or raw.lower() not in STATUS:   # keep what the tracker said
@@ -93,6 +96,8 @@ class Command(BaseCommand):
                 obj, _ = TrackerRow.objects.get_or_create(
                     year=year, quarter=quarter, platform=t["platform"], fund=t["fund"], group=t["group"])
                 obj.status, obj.note = status, note
+                if amount is not None:
+                    obj.amount = amount
                 obj._change_reason = reason
                 obj.save()
                 done.append((t, status))

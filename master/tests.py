@@ -719,6 +719,55 @@ class QuarterTrackerTests(TestCase):
         self.assertIn("Rate change in quarter", rows["Hub"][8])
         self.assertEqual(rows["Netwealth"][6], "Not yet start")
 
+    def test_amount(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from .models import TrackerRow
+        page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
+        self.assertContains(page, "Amount ($)")
+        self.assertContains(page, 'class="amount-input"', count=2)
+        # ⚑ / ✎ sit in their own column at the end, explained on its heading; no footnote under the table
+        self.assertContains(page, '<td class="marks">', count=2)
+        self.assertContains(page, 'class="row-flag" title="Worth checking: Rate change in quarter')
+        self.assertContains(page, '>Notes</span></th></tr></thead>')
+        self.assertNotContains(page, 'class="sub legend"')
+        # the line count is in the pop-up, not a column
+        self.assertNotContains(page, '<th class="num">Lines</th>')
+        self.assertContains(self.client.get(reverse("master:quarter_row"), self.key()), "Master lines")
+        self.assertContains(page, '<span class="big" id="amount-total">$0.00</span>')
+        r = self.post(action="amount", amount="$12,937.6")
+        self.assertEqual(r.json()["amount"], "12,937.60")
+        t = TrackerRow.objects.get()
+        self.assertEqual(t.amount, D("12937.60"))
+        self.assertEqual(t.history.first().history_change_reason, "Amount: $12,937.60")
+        page = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
+        self.assertContains(page, 'value="12,937.60"')
+        # the headline total follows the filters
+        self.assertContains(page, '<span class="big" id="amount-total">$12,937.60</span>')
+        self.assertContains(page, '<span id="amount-rows">1</span> of 2 rows shown have an amount')
+        page = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3, "platform": self.nw.pk})
+        self.assertContains(page, '<span class="big" id="amount-total">$0.00</span>')
+        # in the Excel download's Rebate Amount column, as a number
+        wb = load_workbook(BytesIO(self.client.get(reverse("master:quarter") + "?year=2026&q=3&format=xlsx").content))
+        rows = {r[3]: r for r in wb["Dashboard"].iter_rows(min_row=2, values_only=True)}
+        self.assertEqual((rows["Hub"][7], rows["Netwealth"][7]), (12937.6, None))
+        # not a number: nothing changes and the message says why
+        r = self.post(action="amount", amount="abc")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("isn't an amount", r.json()["error"])
+        self.assertEqual(TrackerRow.objects.get().amount, D("12937.60"))
+        # blank clears it
+        self.assertEqual(self.post(action="amount", amount=" ").json()["amount"], "")
+        self.assertIsNone(TrackerRow.objects.get().amount)
+
+    def test_amounts_moved_out_of_notes(self):
+        import importlib
+        split = importlib.import_module("master.migrations.0025_tracker_amount_from_notes").split_note
+        self.assertEqual(split("Paid on 5/11\nQ3 tracker: rebate amount $1,406.95"), ("Paid on 5/11", D("1406.95")))
+        self.assertEqual(split("Q3 tracker: rebate amount $0.00; 793 rate mismatches"),
+                         ("Q3 tracker: 793 rate mismatches", D("0.00")))
+        self.assertEqual(split("Just a note"), ("Just a note", None))
+
     def test_edit_and_delete_progress(self):
         from .models import ProgressNote
         self.post(action="progress", text="Data recieved")
@@ -790,9 +839,10 @@ class TrackerDashboardImportTests(TestCase):
         call_command("import_tracker_dashboard", path, stdout=io.StringIO())
         hub = TrackerRow.objects.get(platform=self.hub)
         self.assertEqual((hub.year, hub.quarter, hub.status), (2026, 3, "complete"))
-        self.assertEqual(hub.note, "Account paid on 12/11\nQ3 tracker: rebate amount $12,937.62")
+        # the amount goes into the Amount column, not the note
+        self.assertEqual((hub.amount, hub.note), (D("12937.62"), "Account paid on 12/11"))
         nw = TrackerRow.objects.get(platform=self.nw)
-        self.assertEqual(nw.note, "Q3 tracker: rebate amount $0.00; 793 rate mismatches; status on tracker: N/A")
+        self.assertEqual((nw.amount, nw.note), (D("0.00"), "Q3 tracker: 793 rate mismatches; status on tracker: N/A"))
         self.assertEqual(hub.history.first().history_change_reason, "Imported from Tracker Q3.xlsx (Dashboard)")
 
 

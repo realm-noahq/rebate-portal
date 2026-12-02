@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from urllib.parse import quote, urlencode
 
@@ -18,6 +19,7 @@ from .forms import AdhocChangeForm, LineRowFormSet, RateChangeForm
 from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
+from .templatetags.rebate import money
 
 
 # ---------------------------------------------------------------- helpers
@@ -656,6 +658,7 @@ def _with_tracking(year, q, rows):
         r["tracker"] = t
         r["status"] = t.status if t else TrackerRow.NOT_STARTED
         r["status_label"] = STATUS_LABEL[r["status"]]
+        r["amount"] = t.amount if t else None
         r["n_progress"] = t.n_progress if t else 0
         r["has_note"] = bool(t and (t.note.strip() or t.n_progress))
     return rows
@@ -671,7 +674,8 @@ def quarter(request):
         head = ["Fund", "APIR code", "Rebate Period", "Platform", "Group", "Rebate rate (%)", "Status",
                 "Rebate Amount ", "Note"]
         data = [[r["fund"].short_name or r["fund"].code, r["fund"].code, f"Q{q}", r["platform"].name,
-                 r["group"].name if r["group"] else "", _f(r["rate"]), r["status_label"], None,
+                 r["group"].name if r["group"] else "", _f(r["rate"]), r["status_label"],
+                 _f(r["amount"]) if r["amount"] is not None else None,
                  "; ".join(r["flags"] + ([r["tracker"].note.strip()] if r["tracker"] and r["tracker"].note.strip() else []))]
                 for r in rows]
         book = RateBook()
@@ -679,7 +683,8 @@ def quarter(request):
                                                 if book.segments(res.line, start, end)])
         return _xlsx_response(f"Rebate tracker lines {year} Q{q}.xlsx",
                               [("Dashboard", head, data), ("Master data", lines_head, lines_rows)],
-                              percent_cols={"Dashboard": [6]}, rate_cols={"Master data": [15, 16, 17]})
+                              percent_cols={"Dashboard": [6]}, rate_cols={"Master data": [15, 16, 17]},
+                              money_cols={"Dashboard": [8]})
     # filters, as on Master data. The status boxes count the rows the other filters leave.
     f = {k: request.GET.get(k, "").strip() for k in ("platform", "fund", "group", "status", "search")}
     total = len(rows)
@@ -701,7 +706,9 @@ def quarter(request):
     if f["status"] in STATUS_LABEL:
         rows = [r for r in rows if r["status"] == f["status"]]
     keep = {k: v for k, v in f.items() if v and k != "status"}
+    amounts = [r["amount"] for r in rows if r["amount"] is not None]
     return render(request, "master/quarter.html", {
+        "amount_total": sum(amounts, Decimal("0")), "n_amount": len(amounts),
         **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES, "f": f,
         "total": total,
         "filtered": any(f.values()) or (period["year"], period["q"]) != current_quarter(),
@@ -739,7 +746,7 @@ def _tracker_html(request, year, q, row):
 
 @login_required
 def quarter_row(request):
-    """GET: the pop-up for one row. POST action=status | note | progress: save, then send back the new state."""
+    """GET: the pop-up for one row. POST action=status | amount | note | progress: save, then send back the new state."""
     year, q, row = _tracker_row(request)
     if row is None:
         return JsonResponse({"error": "That row isn't in this quarter."}, status=404)
@@ -754,6 +761,19 @@ def quarter_row(request):
             if t.status != status:
                 t.status = status
                 t._change_reason = f"Status: {STATUS_LABEL[status]}"
+                t.save()
+        elif action == "amount":
+            raw = request.POST.get("amount", "").replace("$", "").replace(",", "").strip()
+            try:
+                amount = Decimal(raw).quantize(Decimal("0.01")) if raw else None
+                if amount is not None and not amount.is_finite():
+                    raise InvalidOperation
+            except InvalidOperation:
+                return JsonResponse({"error": f"\"{request.POST.get('amount', '')}\" isn't an amount. "
+                                              "Type a number, e.g. 1406.95 or 1,406.95."}, status=400)
+            if t.amount != amount:
+                t.amount = amount
+                t._change_reason = f"Amount: ${amount:,.2f}" if amount is not None else "Amount cleared"
                 t.save()
         elif action == "note":
             t.note = request.POST.get("note", "").strip()
@@ -775,11 +795,12 @@ def quarter_row(request):
             return JsonResponse({"error": "Unknown action."}, status=400)
         _with_tracking(year, q, [row])
         return JsonResponse({"status": row["status"], "label": row["status_label"], "has_note": row["has_note"],
+                             "amount": money(row["amount"]),
                              "html": _tracker_html(request, year, q, row)})
     return HttpResponse(_tracker_html(request, year, q, row))
 
 
-def _xlsx_response(filename, sheets, percent_cols=None, rate_cols=None):
+def _xlsx_response(filename, sheets, percent_cols=None, rate_cols=None, money_cols=None):
     wb = Workbook()
     wb.remove(wb.active)
     head_fill = PatternFill("solid", fgColor="1F3864")
@@ -803,6 +824,9 @@ def _xlsx_response(filename, sheets, percent_cols=None, rate_cols=None):
         for col in (rate_cols or {}).get(title, []):
             for cell in ws.iter_rows(min_row=2, min_col=col, max_col=col):
                 cell[0].number_format = "0.0000%"
+        for col in (money_cols or {}).get(title, []):
+            for cell in ws.iter_rows(min_row=2, min_col=col, max_col=col):
+                cell[0].number_format = "#,##0.00"
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = ws.dimensions
     buf = BytesIO()

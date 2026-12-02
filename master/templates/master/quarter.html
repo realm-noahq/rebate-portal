@@ -36,38 +36,36 @@
 </form>
 
 <div class="panel">
+{# total of the Amount column for the rows shown (all filters, status too); updates as amounts are typed in #}
+<div class="table-total" title="Total of the Amount column for the rows shown below">
+  <span class="lbl">Total amount</span> <span class="big" id="amount-total">${{ amount_total|money }}</span>
+  <span class="muted"><span id="amount-rows">{{ n_amount }}</span> of {{ rows|length }} row{{ rows|length|pluralize }} shown {{ rows|length|pluralize:"has,have" }} an amount</span>
+</div>
 <div class="scroll">
 <table id="tracker">
-  <thead><tr><th>Platform</th><th>Fund</th><th>APIR</th><th>Rebate group</th><th class="num">Rate (bps)</th><th class="num">Lines</th><th>Status</th></tr></thead>
+  <colgroup><col class="c-platform"><col class="c-fund"><col class="c-apir"><col><col class="c-rate"><col class="c-amount"><col class="c-status"><col class="c-marks"></colgroup>
+  <thead><tr><th>Platform</th><th>Fund</th><th>APIR</th><th>Rebate group</th><th class="num">Rate (bps)</th><th class="num">Amount ($)</th><th>Status</th>
+    <th class="marks"><span class="has-tip" tabindex="0" title="⚑ Worth checking – hover the flag, or open the row, to see why. It's raised when the rate changes during the quarter, the lines in the row have different rates (overrides), a master line has no rebate group, or there's no rate in master.&#10;✎ Has progress or a note – open the row to read it.">Notes</span></th></tr></thead>
   <tbody>{% for r in rows %}
     <tr class="trow st-{{ r.status }}" tabindex="0" data-status="{{ r.status }}"
         data-platform="{{ r.platform.id }}" data-fund="{{ r.fund.id }}" data-group="{{ r.group.id|default:0 }}">
       <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&amp;{{ period_qs }}" title="Master data for {{ r.platform.name }}">{{ r.platform.name }}</a></td>
       <td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
-      <td>{{ r.group|default:"–" }}
-        {% if r.flags %}<span class="row-flag" title="{{ r.note }}">⚑</span>{% endif %}
-        <span class="row-note" title="Has progress or a note" {% if not r.has_note %}hidden{% endif %}>✎</span></td>
-      <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td><td class="num">{{ r.lines }}</td>
+      <td>{{ r.group|default:"–" }}</td>
+      <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td>
+      <td class="num"><input class="amount-input" type="text" inputmode="decimal" autocomplete="off" value="{{ r.amount|money }}"
+        data-saved="{{ r.amount|money }}" placeholder="–" aria-label="Rebate amount for {{ r.platform.name }} {{ r.fund.code }}" title="Rebate amount for the quarter – type it in, then press Enter"></td>
       <td><select class="status-select st-{{ r.status }}" aria-label="Status">
         {% for code, label in statuses %}<option value="{{ code }}" {% if code == r.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></td>
+      <td class="marks"><span class="row-flag"{% if r.flags %} title="Worth checking: {{ r.note }}"{% else %} hidden{% endif %}>⚑</span><span class="row-note" title="Has progress or a note – open the row to read it" {% if not r.has_note %}hidden{% endif %}>✎</span></td>
     </tr>
   {% empty %}
-    <tr><td colspan="7" class="muted">{% if filtered %}No rows match these filters.{% else %}No master lines live in {{ year }} Q{{ q }}.{% endif %}</td></tr>
+    <tr><td colspan="8" class="muted">{% if filtered %}No rows match these filters.{% else %}No master lines live in {{ year }} Q{{ q }}.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-</div>
-<div class="sub legend">
-  <div><span class="row-flag">⚑</span> <b>Worth checking</b>: hover the flag, or open the row, to see why. It's raised when
-    <ul>
-      <li>the rate changes during the quarter</li>
-      <li>the lines in the row have different rates (overrides)</li>
-      <li>a master line has no rebate group</li>
-      <li>there's no rate in master</li>
-    </ul></div>
-  <div><span class="row-note">✎</span> <b>Has progress or a note</b>: open the row to read it.</div>
 </div>
 
 <dialog id="row-dialog" class="modal wide"><div class="modal-pad" id="row-body"></div></dialog>
@@ -108,6 +106,8 @@
     const sel = tr.querySelector('.status-select');
     sel.value = j.status; paint(sel, j.status);
     tr.querySelector('.row-note').hidden = !j.has_note;
+    const amt = tr.querySelector('.amount-input');
+    if (amt && document.activeElement !== amt) { amt.value = j.amount; amt.dataset.saved = j.amount; }
     if (current === tr) body.querySelectorAll('[data-set-status]').forEach(b => {
       const on = b.dataset.setStatus === j.status;
       b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
@@ -116,7 +116,12 @@
 
   async function post(tr, data) {
     const r = await fetch(url, { method: 'POST', headers: { 'X-CSRFToken': csrf }, body: params(tr, data) });
-    if (!r.ok) { alert('Could not save – please reload the page and try again.'); return null; }
+    if (!r.ok) {
+      let msg = 'Could not save – please reload the page and try again.';
+      try { msg = (await r.json()).error || msg; } catch (err) { /* not JSON */ }
+      alert(msg);
+      return null;
+    }
     const j = await r.json();
     applyRow(tr, j);
     return j;
@@ -133,7 +138,7 @@
   // rows: click / Enter opens the pop-up; the platform link and the status dropdown do their own thing
   table.addEventListener('click', e => {
     const tr = e.target.closest('tr.trow');
-    if (tr && !e.target.closest('a, select')) openRow(tr);
+    if (tr && !e.target.closest('a, select, input')) openRow(tr);
   });
   table.addEventListener('keydown', e => {
     const tr = e.target.closest('tr.trow');
@@ -141,6 +146,31 @@
   });
   table.addEventListener('change', e => {
     if (e.target.matches('.status-select')) post(e.target.closest('tr'), { action: 'status', status: e.target.value });
+    if (e.target.matches('.amount-input')) saveAmount(e.target);
+  });
+  async function saveAmount(input) {
+    const j = await post(input.closest('tr'), { action: 'amount', amount: input.value });
+    input.value = j ? j.amount : input.dataset.saved;   // a bad amount goes back to what was saved
+    if (j) { input.dataset.saved = j.amount; input.classList.add('saved'); setTimeout(() => input.classList.remove('saved'), 900); }
+    showTotal();
+  }
+  // the headline total: the saved amounts of the rows on the page (the rows the filters leave)
+  function showTotal() {
+    const saved = [...table.querySelectorAll('.amount-input')].map(i => i.dataset.saved).filter(Boolean);
+    const cents = saved.reduce((s, v) => s + Math.round(parseFloat(v.replace(/,/g, '')) * 100), 0);
+    document.getElementById('amount-total').textContent = '$' + (cents / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    document.getElementById('amount-rows').textContent = saved.length;
+  }
+  // Enter saves and moves to the next row's amount; Esc puts back what was saved
+  table.addEventListener('keydown', e => {
+    if (!e.target.matches('.amount-input')) return;
+    if (e.key === 'Escape') { e.target.value = e.target.dataset.saved; e.target.blur(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const next = e.target.closest('tr').nextElementSibling;
+      const nextInput = next && next.querySelector('.amount-input');
+      if (nextInput) nextInput.focus(); else e.target.blur();   // leaving the box saves it
+    }
   });
 
   // pop-up: status, progress and note save without leaving it

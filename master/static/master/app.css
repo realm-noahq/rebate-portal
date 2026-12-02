@@ -119,6 +119,9 @@ tfoot td { border-top: 2px solid var(--line); border-bottom: 0; background: var(
 .btn.danger-ghost:hover { background: var(--err-bg); }
 .pill.info { background: var(--navy-soft); color: var(--navy); }
 tr.clickable { cursor: pointer; }
+tr[data-href] { cursor: pointer; }   /* whole row opens its page (rowlink.js) */
+tr[data-href]:hover td, tr[data-href]:focus-visible td { background: var(--row-hover); }
+tr[data-href]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 tr.row-pending td { background: var(--pending-bg); }
 tr.row-pending:hover td { background: var(--pending-hover); }
 ul.messages { list-style: none; padding: 0; margin: 0 0 12px; }
@@ -152,6 +155,7 @@ dialog.modal form { padding: 18px 20px; }
 .rate-pair .val { font-size: 15px; padding: 6px 0; }
 .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
 .field-error { font-weight: 400; font-size: 12px; color: var(--err); }
+.rate-warn { display: block; font-weight: 400; font-size: 12px; color: var(--warn); margin-top: 2px; }   /* ratecheck.js */
 .form-error { background: var(--err-bg); color: var(--err); padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
 .modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .modal-foot .spacer { flex: 1; }

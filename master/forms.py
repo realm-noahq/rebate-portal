@@ -21,7 +21,8 @@ class RateChangeForm(forms.ModelForm):
     """Add / edit a rate change from the pop-up on the Rates tab. The old rate is looked up, not typed."""
 
     new_rate_bps = forms.DecimalField(label="New rate (bps)", min_value=0, max_digits=9, decimal_places=4,
-                                      widget=forms.NumberInput(attrs={"step": "0.01", "placeholder": "e.g. 4"}))
+                                      widget=forms.NumberInput(attrs={"step": "0.01", "placeholder": "e.g. 4",
+                                                                    "data-rate-check": ""}))
 
     class Meta:
         model = RateChange
@@ -106,7 +107,8 @@ class AdhocChangeForm(forms.Form):
     year = forms.TypedChoiceField(coerce=int)
     quarter = forms.TypedChoiceField(coerce=int, choices=QUARTER_CHOICES)
     rate_bps = forms.DecimalField(label="Rate for the quarter (bps)", min_value=0, max_digits=9, decimal_places=4,
-                                  widget=forms.NumberInput(attrs={"step": "0.01", "placeholder": "e.g. 3"}))
+                                  widget=forms.NumberInput(attrs={"step": "0.01", "placeholder": "e.g. 3",
+                                                                "data-rate-check": ""}))
     lines = forms.ModelMultipleChoiceField(RebateLine.objects.all(), required=True,
                                            error_messages={"required": "Tick at least one line."})
     reason = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Why this quarter differs"}))

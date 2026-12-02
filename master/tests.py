@@ -337,6 +337,13 @@ class PageTests(TestCase):
         self.assertNotContains(resp, "Next Row ID")
         self.assertNotContains(resp, 'type="date"')
 
+    def test_open_rate_change_rows_are_clickable(self):
+        rc = RateChange.objects.create(fund=self.stif, group=self.evi, effective_from=date(2026, 10, 1),
+                                       new_rate=D("0.0005"))
+        resp = self.client.get(reverse("master:overview"))
+        self.assertContains(resp, f'<tr data-href="/rates/?change={rc.pk}#changes" tabindex="0"')
+        self.assertContains(resp, "master/rowlink.js")
+
     def test_overview_headline_boxes_for_the_quarter(self):
         from .views import _next_quarter_countdown
         RebateLine.objects.create(row_id="R0003", fund=self.stif, platform=self.hub, group=self.evi,
@@ -412,6 +419,15 @@ class RateChangePopupTests(TestCase):
                 "effective_from": "2026-10-01", "new_rate_bps": "5", "status": "proposed", "notes": ""}
         base.update(data)
         return self.client.post(reverse("master:rates"), base)
+
+    def test_rate_boxes_warn_about_percentages(self):
+        page = self.client.get(reverse("master:rates"))
+        # both rate boxes (rate card change, ad hoc change) are checked by ratecheck.js; it only warns
+        self.assertContains(page, 'data-rate-check', count=2)
+        self.assertContains(page, "master/ratecheck.js")
+        # an odd-looking rate still saves when the person confirms it
+        self.assertEqual(self.post(new_rate_bps="0.03").status_code, 302)
+        self.assertEqual(RateChange.objects.get().new_rate, D("0.0000030"))
 
     def test_add_proposed_change_fills_old_rate_and_does_not_touch_rate_card(self):
         before = RateCardEntry.objects.count()

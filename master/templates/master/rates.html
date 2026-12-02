@@ -197,7 +197,7 @@
       <label>Effective from {{ form.effective_from }}{% for e in form.effective_from.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
       <div class="rate-pair">
         <div class="current"><span class="lbl">Current rate</span><span id="rc-current" class="val">Pick fund, group and date</span></div>
-        <label>New rate (bps) {{ form.new_rate_bps }}{% for e in form.new_rate_bps.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint">4 bps = 0.04% p.a.</span></label>
+        <label>New rate (bps) {{ form.new_rate_bps }}{% for e in form.new_rate_bps.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint" id="rc-bps-hint">4 bps = 0.04% p.a.</span></label>
       </div>
       <label>Status {{ form.status }}<span class="hint">Choosing <b>Closed and loaded</b> adds the new rate to the rate card when you save.</span></label>
       <label class="wide">Agreement file
@@ -218,6 +218,7 @@
 </dialog>
 {{ rc_options|json_script:"rc-options" }}
 {{ rc_pending|json_script:"rc-pending" }}
+<script src="{% vstatic 'master/ratecheck.js' %}"></script>{# warns when a bps rate looks like a % #}
 <script>
 (function () {
   const dlg = document.getElementById('rc-dialog');
@@ -259,6 +260,24 @@
   [fund, group, showAll].forEach(el => el.addEventListener('change', narrow));
   [platform, eff].forEach(el => el.addEventListener('change', lookup));
 
+  // A saved change for a new rebate has a group (or platform) the short list doesn't offer yet – then tick
+  // "New rebate" so the full lists show and the saved choice stays selected.
+  function isNewRebate(fundId, groupId, platformId) {
+    if (!fundId || !groupId) return false;
+    const known = options[fundId] || {};
+    if (!(String(groupId) in known)) return true;
+    return !!platformId && !(known[groupId] || []).map(String).includes(String(platformId));
+  }
+
+  // "4 bps = 0.04% p.a." follows the rate typed in
+  const bpsHint = document.getElementById('rc-bps-hint');
+  function showBps() {
+    const v = parseFloat(f('new_rate_bps').value);
+    bpsHint.textContent = isNaN(v) ? '4 bps = 0.04% p.a.'
+      : `${v} bps = ${(v / 100).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 6})}% p.a.`;
+  }
+  f('new_rate_bps').addEventListener('input', showBps);
+
   function openChange(id) {
     const fileNote = document.getElementById('rc-file-current');
     if (id === 'new') {
@@ -272,6 +291,7 @@
       form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
     } else {
       const c = pending[id]; if (!c) return;
+      showAll.checked = isNewRebate(c.fund, c.group, c.platform);
       f('fund').value = c.fund; narrow();
       f('group').value = c.group; narrow();
       f('platform').value = c.platform; f('effective_from').value = c.effective_from;
@@ -281,7 +301,7 @@
       document.getElementById('rc-delete').hidden = false;
       fileNote.textContent = c.file ? 'Attached: ' + c.file + ' – choose a file to replace it' : '';
     }
-    narrow();
+    narrow(); showBps(); window.checkRates(form);
     dlg.showModal();
   }
   window.openRateChange = (fundId, groupId) => {
@@ -292,7 +312,10 @@
   document.querySelectorAll('[data-open-change]').forEach(el =>
     el.addEventListener('click', () => openChange(el.dataset.openChange)));
   dlg.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => dlg.close()));
-  if (dlg.dataset.openOnLoad) { narrow(); dlg.showModal(); }
+  if (dlg.dataset.openOnLoad) {   // the form came back with an error: keep what was chosen
+    showAll.checked = isNewRebate(fund.value, group.value, platform.value);
+    narrow(); showBps(); window.checkRates(form); dlg.showModal();
+  }
 })();
 </script>
 {# ------------------------------------------------------------ Ad hoc change pop-up #}

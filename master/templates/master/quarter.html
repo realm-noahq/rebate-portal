@@ -32,7 +32,7 @@
     {% for code, label in statuses %}<option value="{{ code }}" {% if f.status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
   <label>Search <input type="search" name="search" value="{{ f.search }}" placeholder="group, portfolio, code, note…"></label>
   {% if filtered %}<a class="clear-filters" href="{% url 'master:quarter' %}" title="Back to all rows this quarter">&times; Clear filters</a>{% endif %}
-  <span class="row-count" id="row-count" title="Rows shown, of all rows in {{ year }} Q{{ q }}">{% if rows|length != total %}<b>{{ rows|length }}</b> of {{ total }}{% else %}<b>{{ total }}</b>{% endif %} row{{ total|pluralize }}</span>
+  <span class="row-count" id="row-count" title="Rows shown, of all rows in {{ year }} Q{{ q }}">{% if rows|length != total %}{{ rows|length }} of {% endif %}{{ total }} row{{ total|pluralize }}</span>
 </form>
 
 <div class="panel">

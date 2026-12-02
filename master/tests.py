@@ -751,8 +751,8 @@ class QuarterTrackerTests(TestCase):
         self.assertEqual(dict((c, n) for c, _, n in page.context["status_counts"])["not_started"], 1)  # boxes ignore status
         self.assertContains(page, "Clear filters")
         # the count at the right of the filter bar: rows shown, of all rows in the quarter
-        self.assertContains(page, '<b>1</b> of 2 rows')
-        self.assertContains(self.client.get(url, {"year": 2026, "q": 3}), '<b>2</b> rows')
+        self.assertContains(page, '1 of 2 rows')
+        self.assertContains(self.client.get(url, {"year": 2026, "q": 3}), '>2 rows<')
 
 
 class TrackerDashboardImportTests(TestCase):

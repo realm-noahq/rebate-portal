@@ -1,8 +1,8 @@
 # Rebate Portal
 
-The rebate master list as a small web app (Django + SQLite). It replaces
-`Rebate Master List Consolidated v6.xlsx` as the place where rebate lines, rates,
-overrides and platform code mappings are kept, with a full change history.
+Rebate Portal is where rebate lines, rates, overrides, platform code mappings and the quarterly tracker are kept,
+with a full change history (Django + SQLite). It started from the rebate Excel workbooks in Nov 2026 and is now
+the system of record.
 
 ## Start it
 
@@ -33,13 +33,13 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 | Page | What it does |
 |---|---|
 | Overview | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
-| Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. **Add lines** opens a row to fill in; **+ Add row** adds another, or paste rows from Excel (Fund to Note) and rows are added to fit. Row IDs are given in order on save. |
+| Master data | Every rebate line, with status and rates worked out for any date. Filter, search, download to Excel. **Add lines** opens a row to fill in; **+ Add row** adds another, or paste rows from Excel (Fund to Note) and rows are added to fit. Row IDs are given in order on save. |
 | Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), or to remove an entry made by mistake. |
-| Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
+| Data checks | Live lines with something missing, duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
 | Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete) and type its rebate **amount** straight into the Amount column (Enter saves and moves down). The last column, **Notes**, shows ⚑ for a row worth checking and ✎ for one with progress or a note (hover the heading for what they mean). Click a row for its master lines (and how many), the rate in the quarter, anything worth checking, a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status, and **Total amount** adds up the Amount column for the rows shown. **Download Excel** gives the tracker's Dashboard columns with status, amount and notes. Status, amount and notes are kept per quarter, with history. |
 | Reference data | (was "Edit data") Rebate groups, platforms, funds, code mappings and direct clients, each on its own card with a count, **Open** and **Add**, plus your recent actions. Lines are added from Master data; rates are managed on the Rates tab. Every change is recorded (History button on each record). |
 
-## Rules (same as v6)
+## Rules
 
 * **Change a rate:** Rates → **+ Rate card change** (or click the rate on the Rate card → Change this rate). When it's Closed and loaded it is added to the rate card from its effective date; the old rate stays as history. For one quarter only, use **+ Ad hoc change**.
   Leave Platform blank for all platforms. A platform-specific entry beats an all-platforms entry.
@@ -100,27 +100,9 @@ Tested on SQL Server 2019 (LocalDB): every migration, the full test suite and a 
 
 * Database: `data\rebatehub.sqlite3`. Back it up by copying the file while the app is stopped.
   Don't put it in a OneDrive/SharePoint-synced folder.
-* `data\source\` holds the read-only **copies** of the workbooks used for the first import. The live files
-  on SharePoint were never modified.
-
-Re-import from scratch (this wipes the app's data):
-
-```powershell
-.\.venv\Scripts\python manage.py import_v6 "data\source\Rebate Master List Consolidated v6.xlsx" --tracker "data\source\Rebate Tracker Template Q3 2026.xlsx" --replace
-```
-
-The import re-prices every line and compares it with Excel's own values, then lists anything that differs.
-
-Load a tracker workbook's **Dashboard** sheet into the Tracker (status, rebate amount and note per row; the quarter comes from
-the Quarter end column). Add `--dry-run` first to see what matches without saving:
-
-```powershell
-.\.venv\Scripts\python manage.py import_tracker_dashboard "data\source\Rebate Tracker Template Q3 2026.xlsx"
-```
-
-Completed and N/A become Complete. The rebate amount goes into the Amount column; the Dashboard note goes into the
-row's note, followed by the rate-mismatch count. Dashboard rows with no matching Tracker row (same platform, APIR code and rebate group live in
-the quarter) are listed and skipped.
+* The newest database backups (taken before each data change) are in `data\`. Older ones, the copies of the
+  original workbooks and the one-off Excel import tools are in `archive\` (see `archive\README.txt`). Neither
+  folder goes into git.
 
 ## Tests
 

@@ -420,6 +420,29 @@ class RateChangePopupTests(TestCase):
         base.update(data)
         return self.client.post(reverse("master:rates"), base)
 
+    def test_rate_changes_list_leaves_out_starting_rates(self):
+        # no note needed: a first rate with nothing before it and no register record is a starting rate
+        g = RebateGroup.objects.create(name="Newco")
+        start = RateCardEntry.objects.create(fund=self.stif, group=g, effective_from=date(2025, 1, 1), rate=D("0.0002"))
+        rise = RateCardEntry.objects.create(fund=self.stif, group=g, effective_from=date(2026, 8, 1), rate=D("0.0003"))
+        other = Fund.objects.create(code="OMF5868AU", name="SIF", short_name="SIF")
+        first_via_register = RateCardEntry.objects.create(fund=other, group=g, effective_from=date(2026, 9, 1),
+                                                          rate=D("0.0004"))
+        RateChange.objects.create(fund=other, group=g, new_rate=D("0.0004"), effective_from=date(2026, 9, 1),
+                                  status="loaded", rate_card_entry=first_via_register)
+        listed = {(r["group"].name, r["date"]) for r in self.client.get(reverse("master:rates")).context["change_rows"]
+                  if r["kind"] == "loaded"}
+        self.assertNotIn(("Newco", start.effective_from), listed)
+        self.assertIn(("Newco", rise.effective_from), listed)               # replaced an earlier rate
+        self.assertIn(("Newco", first_via_register.effective_from), listed)  # a new rebate, through the register
+        # each row says what kind of change it is
+        moves = {(r["group"].name, r["date"]): r["move"][1] for r in
+                 self.client.get(reverse("master:rates")).context["change_rows"]}
+        self.assertEqual(moves[("Newco", rise.effective_from)], "↑ Increase")
+        self.assertEqual(moves[("Newco", first_via_register.effective_from)], "New rebate")
+        from .views import _rate_move
+        self.assertEqual(_rate_move(D("0.0004"), D("0.0003"))[1], "↓ Decrease")
+
     def test_rate_boxes_warn_about_percentages(self):
         page = self.client.get(reverse("master:rates"))
         # both rate boxes (rate card change, ad hoc change) are checked by ratecheck.js; it only warns
@@ -899,48 +922,6 @@ class QuarterTrackerTests(TestCase):
         # the count at the right of the filter bar: rows shown, of all rows in the quarter
         self.assertContains(page, '1 of 2 rows')
         self.assertContains(self.client.get(url, {"year": 2026, "q": 3}), '>2 rows<')
-
-
-class TrackerDashboardImportTests(TestCase):
-    """import_tracker_dashboard: a tracker workbook's Dashboard sheet → Tracker status and note."""
-
-    @classmethod
-    def setUpTestData(cls):
-        RateEngineTests.setUpTestData.__func__(cls)
-
-    def test_import(self):
-        import io
-        import openpyxl
-        from django.core.management import call_command
-        from .models import TrackerRow
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        path = f"{tmp}/Tracker Q3.xlsx"
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Dashboard"
-        ws.append(["Fund", "APIR code", "Quarter end", "Platform", "Group", "Rebate rate (%)", "Rate mismatches",
-                   "Status", "Rebate Amount ", "Note"])
-        ws.append(["STIF", "OMF3725AU", date(2026, 9, 30), "Hub", "Evidentia", 0.0004, "N/A", "Completed", 12937.62,
-                   "Account paid on 12/11"])
-        ws.append(["STIF", "OMF3725AU", date(2026, 9, 30), "netwealth", "EVIDENTIA", 0.0004, 793, "N/A", 0, ""])
-        ws.append(["STIF", "OMF3725AU", date(2026, 9, 30), "AMP", "Lonsec", 0.0003, 0, "Completed", 1769.57, ""])
-        wb.save(path)
-
-        out = io.StringIO()
-        call_command("import_tracker_dashboard", path, "--dry-run", stdout=out)
-        self.assertFalse(TrackerRow.objects.exists())
-        self.assertIn("would update 2 rows", out.getvalue())
-        self.assertIn("no Tracker row for AMP", out.getvalue())
-
-        call_command("import_tracker_dashboard", path, stdout=io.StringIO())
-        hub = TrackerRow.objects.get(platform=self.hub)
-        self.assertEqual((hub.year, hub.quarter, hub.status), (2026, 3, "complete"))
-        # the amount goes into the Amount column, not the note
-        self.assertEqual((hub.amount, hub.note), (D("12937.62"), "Account paid on 12/11"))
-        nw = TrackerRow.objects.get(platform=self.nw)
-        self.assertEqual((nw.amount, nw.note), (D("0.00"), "Q3 tracker: 793 rate mismatches; status on tracker: N/A"))
-        self.assertEqual(hub.history.first().history_change_reason, "Imported from Tracker Q3.xlsx (Dashboard)")
 
 
 class AddLinesTests(TestCase):

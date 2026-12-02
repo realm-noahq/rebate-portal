@@ -128,7 +128,7 @@ def overview(request):
     q_start, q_end = quarter_bounds(period["year"], period["q"])
     new_lines = sum(1 for l in all_lines if l.start_date and q_start <= l.start_date <= q_end)
     increases = decreases = 0
-    for e in RateCardEntry.objects.filter(effective_from__range=(q_start, q_end)).exclude(reference="Opening rate"):
+    for e in RateCardEntry.objects.filter(effective_from__range=(q_start, q_end)):
         old = book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1))
         if old is not None and e.rate > old:      # a group's first rate isn't an increase
             increases += 1
@@ -257,6 +257,19 @@ def _f(d):
     return None if d is None else float(d)
 
 
+def _rate_move(old, new):
+    """What a rate change does, for its label: (css class, text)."""
+    if new is None:
+        return ("muted", "Rate removed")
+    if old is None:
+        return ("info", "New rebate")      # a first rate for this fund / group / platform
+    if new > old:
+        return ("ok", "↑ Increase")
+    if new < old:
+        return ("warn", "↓ Decrease")
+    return ("muted", "No change")
+
+
 # ---------------------------------------------------------------- rates
 @login_required
 def rates(request):
@@ -373,8 +386,9 @@ def rates(request):
         group_rows.append({"group": g, "cells": cells, "lines": sum(c["lines"] for c in cells if c)})
 
     # Rate changes – one list of both kinds:
-    #   rate card changes still in progress first, then loaded rate card entries (excluding opening rates)
-    #   and ad hoc changes (one quarter only), newest first.
+    #   rate card changes still in progress first, then loaded rate card entries and ad hoc changes (one quarter
+    #   only), newest first. A rate card entry is a change if it came through the register or replaced an earlier
+    #   rate; a first rate with neither was the starting rate and is shown on the Rate card only.
     pending = list(RateChange.objects.exclude(status=RateChange.LOADED).select_related("fund", "group", "platform"))
     changes_by_entry = {rc.rate_card_entry_id: rc for rc in RateChange.objects.filter(rate_card_entry__isnull=False)}
     change_rows = [{"kind": "pending", "type": "card", "date": rc.effective_from, "fund": rc.fund, "group": rc.group,
@@ -382,7 +396,8 @@ def rates(request):
                     "status_code": rc.status, "change": rc, "file": rc.agreement_file, "reference": rc.notes}
                    for rc in pending]
     done = []
-    loaded = [e for e in entries if e.reference != "Opening rate"]
+    loaded = [e for e in entries if e.id in changes_by_entry or
+              book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1)) is not None]
     for e in sorted(loaded, key=lambda e: e.effective_from, reverse=True)[:40]:
         rc = changes_by_entry.get(e.id)
         done.append({
@@ -400,6 +415,8 @@ def rates(request):
             "status_code": "current" if start <= as_at <= end else ("ended" if end < as_at else "upcoming"),
             "adhoc": a, "reference": a.reason})
     change_rows += sorted(done, key=lambda r: r["date"], reverse=True)
+    for r in change_rows:
+        r["move"] = _rate_move(r["old"], r["new"])
     n_card = sum(r["type"] == "card" for r in change_rows)
 
     overrides = (RateOverride.objects.filter(adhoc__isnull=True)
@@ -542,7 +559,8 @@ def _check_sections(results, all_lines, period):
                          "action": action, "links": links if rows else None})
 
     bad = [r for r in results if r.check != "OK" and r.status == ACTIVE]
-    add("Active lines that need attention", "Same checks as v6's Data Check column.",
+    add("Active lines that need attention", "Live lines with something missing or inconsistent: no rate, no "
+        "rebate group, or a fund / platform / code problem.",
         ["Row ID", "Platform", "Fund", "Group", "Portfolio / client", "Problem"],
         [[r.line.row_id, r.line.platform.name, r.line.fund.code, r.line.group or "–", _label(r.line), r.check]
          for r in bad], "error",
@@ -599,7 +617,7 @@ def _check_sections(results, all_lines, period):
                 ("Show rates", card_link(e.group_id, e.fund_id))] for e in unused])
 
     no_start = [l for l in all_lines if not l.start_date]
-    add("Lines with no start date", "For information: v6 treats these as active from the beginning of time.",
+    add("Lines with no start date", "For information: a line with no start date counts as active from the beginning.",
         ["Row ID", "Platform", "Fund", "Group", "Portfolio / client"],
         [[l.row_id, l.platform.name, l.fund.code, l.group or "–", _label(l)] for l in no_start], "info",
         links=[[go_to_line(l.row_id), ("Edit line", admin("rebateline_change", l.pk))] for l in no_start])

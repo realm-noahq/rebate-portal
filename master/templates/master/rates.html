@@ -25,18 +25,19 @@
     </div>
   </div>
   <p class="sub"><b>Rate card</b> changes are permanent. Ones in progress are at the top – click one to update its status; when it is
-    <b>Closed and loaded</b> it is added to the rate card and used from its effective date. Opening rates aren't listed.
+    <b>Closed and loaded</b> it is added to the rate card and used from its effective date. Starting rates (first rates with no change behind them) are on the Rate card below.
     <b>Ad hoc</b> changes give chosen lines a different rate for one quarter only – the rate card and the lines aren't changed.</p>
   <div class="scroll" style="max-height:520px">
   <table id="change-table">
     <thead><tr><th>Type</th><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">Old bps</th><th class="num">New bps</th>
-      <th>Status</th><th>Agreement / lines</th><th>Reference / reason</th><th></th></tr></thead>
+      <th>Change</th><th>Status</th><th>Agreement / lines</th><th>Reference / reason</th><th></th></tr></thead>
     <tbody>{% for r in change_rows %}
       <tr data-type="{{ r.type }}" class="{% if r.kind == 'pending' %}row-pending clickable" data-open-change="{{ r.change.pk }}" title="Click to update{% endif %}">
         <td>{% if r.type == 'adhoc' %}<span class="pill muted">Ad hoc</span>{% else %}<span class="pill info">Rate card</span>{% endif %}</td>
         <td>{{ r.date|date:"d/m/Y" }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td>{{ r.group }}</td>
         <td>{{ r.platform|default:"All" }}</td>
         <td class="num muted">{{ r.old|bps|default:"–" }}</td><td class="num"><b>{{ r.new|bps }}</b></td>
+        <td><span class="pill {{ r.move.0 }}">{{ r.move.1 }}</span></td>
         {% if r.type == 'adhoc' %}{% with a=r.adhoc %}
         <td><span class="pill {% if r.status_code == 'current' %}info{% elif r.status_code == 'upcoming' %}warn{% else %}muted{% endif %}">{{ r.status }}</span></td>
         <td><a href="{% url 'master:lines' %}?fund={{ a.fund_id }}&group={{ a.group_id }}{% if a.platform_id %}&platform={{ a.platform_id }}{% endif %}&check=override&year={{ a.year }}&q={{ a.quarter }}">{{ a.n_lines }} line{{ a.n_lines|pluralize }}</a></td>
@@ -51,13 +52,13 @@
         {% endif %}
       </tr>
     {% endfor %}
-      <tr class="empty-row" {% if change_rows %}hidden{% endif %}><td colspan="11" class="muted">None yet.</td></tr></tbody>
+      <tr class="empty-row" {% if change_rows %}hidden{% endif %}><td colspan="12" class="muted">None yet.</td></tr></tbody>
   </table>
   </div>
   {% if overrides %}
   <details class="sub-details" id="overrides">
     <summary>Other overrides <span class="pill muted">{{ overrides|length }}</span></summary>
-    <p class="sub">Ongoing exceptions brought across from the v6 master. They run until removed.</p>
+    <p class="sub">Ongoing one-off rates on single lines. They run until removed.</p>
     <table>
       <thead><tr><th>Line</th><th>From</th><th>To</th><th class="num">bps</th><th>Reference</th><th></th></tr></thead>
       <tbody>{% for o in overrides %}

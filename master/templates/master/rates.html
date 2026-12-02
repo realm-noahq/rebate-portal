@@ -181,31 +181,63 @@
 
 
 {# ------------------------------------------------------------ Add / update rate change pop-up #}
-<dialog id="rc-dialog" class="modal" {% if dialog_open %}data-open-on-load="1"{% endif %}>
-  <form method="post" enctype="multipart/form-data" action="{{ request.get_full_path }}" id="rc-form" novalidate>
+<dialog id="rc-dialog" class="modal rc-modal" {% if dialog_open %}data-open-on-load="1"{% endif %}>
+  <form method="post" enctype="multipart/form-data" action="{{ request.get_full_path }}" id="rc-form" novalidate
+        class="{% if editing %}editing{% endif %}">
     {% csrf_token %}
     <input type="hidden" name="change_id" id="rc-change-id" value="{{ editing.pk|default:'' }}">
     <div class="modal-head">
-      <h2 id="rc-title">{% if editing %}Update rate card change{% else %}Add rate card change{% endif %}</h2>
+      <h2 id="rc-title">{% if editing %}Update rate card change{% else %}Add rate card changes{% endif %}</h2>
       <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
     </div>
+    {% if rc_failed %}<div class="form-error">Nothing was saved. Fix the rows marked in red, then save again.</div>{% endif %}
     {% if form.non_field_errors %}<div class="form-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    {# which groups and platforms the rows offer: a change to a rate already set up, or a group's first rate on a fund #}
+    <div class="rc-mode" role="radiogroup" aria-label="Kind of change">
+      <label class="rc-mode-opt"><input type="radio" name="rc_mode" value="existing" id="rc-mode-existing" checked>
+        <span><b>Change an existing rate</b><span class="hint">Only the groups and platforms already set up for the fund are listed.</span></span></label>
+      <label class="rc-mode-opt"><input type="radio" name="rc_mode" value="new" id="rc-all">
+        <span><b>New rebate</b><span class="hint">A group's first rate on a fund: every group and platform is listed.</span></span></label>
+    </div>
+    <p class="sub rc-intro new-only">One row per rate – use <b>+ Add row</b> for each more fund, group or platform.
+      The status, agreement and notes below apply to every row.</p>
+    <div class="scroll-x">
+    <table class="grid-entry rc-grid" id="rc-grid">
+      <thead><tr>
+        <th class="rowno">#</th><th class="col-fund">Fund</th><th class="col-group">Rebate group</th>
+        <th class="col-platform">Platform</th><th class="col-date">Effective from</th>
+        <th class="col-current">Current rate</th><th class="col-rate">New rate (bps)</th><th class="new-only"></th>
+      </tr></thead>
+      <tbody>
+      {% for rf in rc_rows %}
+        <tr class="rc-row">
+          <td class="rowno">{{ forloop.counter }}</td>
+          <td class="col-fund{% if rf.fund.errors %} bad{% endif %}">{{ rf.fund }}</td>
+          <td class="col-group{% if rf.group.errors %} bad{% endif %}">{{ rf.group }}</td>
+          <td class="col-platform">{{ rf.platform }}</td>
+          <td class="col-date{% if rf.effective_from.errors %} bad{% endif %}">{{ rf.effective_from }}</td>
+          <td class="col-current" data-current><span class="muted">–</span></td>
+          <td class="col-rate{% if rf.new_rate_bps.errors %} bad{% endif %}">{{ rf.new_rate_bps }}</td>
+          <td class="new-only row-tools"><button type="button" class="row-tool" data-copy title="Duplicate this row" aria-label="Duplicate this row"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button><button type="button" class="link-btn danger" data-remove title="Remove this row" aria-label="Remove this row">&times;</button></td>
+        </tr>
+        {% if rf.fund.errors or rf.group.errors or rf.effective_from.errors or rf.new_rate_bps.errors %}
+        <tr class="row-errors"><td></td><td colspan="7">{% for e in rf.fund.errors %}Fund: {{ e }} {% endfor %}{% for e in rf.group.errors %}Rebate group: {{ e }} {% endfor %}{% for e in rf.effective_from.errors %}Effective from: {{ e }} {% endfor %}{% for e in rf.new_rate_bps.errors %}New rate: {{ e }} {% endfor %}</td></tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="grid-actions rc-actions">
+      <button type="button" class="btn ghost new-only" id="rc-add-row">+ Add row</button>
+      <span class="hint" id="rc-bps-hint">4 bps = 0.04% p.a.</span>
+    </div>
     <div class="form-grid">
-      <label>Fund {{ form.fund }}{% for e in form.fund.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
-      <label>Rebate group {{ form.group }}{% for e in form.group.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
-      <label>Platform {{ form.platform }}<span class="hint">Only platforms this group uses for this fund are listed.</span></label>
-      <label class="wide check"><input type="checkbox" id="rc-all"> New rebate – show every rebate group and platform (for a group's first rate on this fund)</label>
-      <label>Effective from {{ form.effective_from }}{% for e in form.effective_from.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
-      <div class="rate-pair">
-        <div class="current"><span class="lbl">Current rate</span><span id="rc-current" class="val">Pick fund, group and date</span></div>
-        <label>New rate (bps) {{ form.new_rate_bps }}{% for e in form.new_rate_bps.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint" id="rc-bps-hint">4 bps = 0.04% p.a.</span></label>
-      </div>
-      <label>Status {{ form.status }}<span class="hint">Choosing <b>Closed and loaded</b> adds the new rate to the rate card when you save.</span></label>
-      <label class="wide">Agreement file
+      <label>Status {{ form.status }}{% for e in form.status.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint">Choosing <b>Closed and loaded</b> adds the new rates to the rate card when you save.</span></label>
+      <label>Agreement file
         <span id="rc-file-current" class="hint">{% if editing and editing.agreement_file %}Attached: {{ editing.agreement_name }} – choose a file to replace it{% endif %}</span>
         <input type="file" name="agreement_file" accept=".pdf,.doc,.docx,.msg,.eml,.xls,.xlsx,.png,.jpg,.jpeg">
         {% for e in form.agreement_file.errors %}<span class="field-error">{{ e }}</span>{% endfor %}
-        <span class="hint">PDF, Word, Outlook email, Excel or image, up to 20 MB. Saved in the app's agreements folder.</span></label>
+        <span class="hint">PDF, Word, Outlook email, Excel or image, up to 20 MB. One file covers every row.</span></label>
       <label class="wide">Notes {{ form.notes }}</label>
     </div>
     <div class="modal-foot">
@@ -213,7 +245,7 @@
               onclick="return confirm('Delete this rate change?')">Delete</button>
       <span class="spacer"></span>
       <button type="button" class="btn ghost" data-close>Cancel</button>
-      <button type="submit" name="action" value="save" class="btn">Save</button>
+      <button type="submit" name="action" value="save" class="btn" id="rc-save">Save</button>
     </div>
   </form>
 </dialog>
@@ -224,14 +256,20 @@
 (function () {
   const dlg = document.getElementById('rc-dialog');
   const form = document.getElementById('rc-form');
+  const tbody = form.querySelector('#rc-grid tbody');
   const options = JSON.parse(document.getElementById('rc-options').textContent);
   const pending = JSON.parse(document.getElementById('rc-pending').textContent);
-  const f = name => form.elements[name];
-  const fund = f('fund'), group = f('group'), platform = f('platform'), eff = f('effective_from');
-  const current = document.getElementById('rc-current');
   const currentUrl = "{% url 'master:current_rate' %}";
+  const showAll = document.getElementById('rc-all');               // "New rebate": list every group and platform
+  const existing = document.getElementById('rc-mode-existing');   // "Change an existing rate"
+  const setMode = isNew => { showAll.checked = isNew; existing.checked = !isNew; };
+  const ROW_FIELDS = ['fund', 'group', 'platform', 'effective_from', 'new_rate_bps'];
 
-  // Narrow the group list to the fund, and the platform list to the fund + group.
+  const rows = () => [...tbody.querySelectorAll('tr.rc-row')];
+  const cell = (tr, name) => tr.querySelector('[name="' + name + '"]');
+  const editing = () => !!document.getElementById('rc-change-id').value;
+
+  // Narrow a row's group list to its fund, and its platform list to the fund + group.
   function filterSelect(select, allowed) {
     for (const opt of select.options) {
       if (!opt.value) continue;
@@ -240,26 +278,30 @@
     }
     if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = '';
   }
-  const showAll = document.getElementById('rc-all');
-  function narrow() {
-    const groups = showAll.checked ? null : options[fund.value];
-    filterSelect(group, fund.value && !showAll.checked ? Object.keys(groups || {}) : null);
-    const plats = !showAll.checked && fund.value && group.value && groups ? (groups[group.value] || []).map(String) : null;
-    filterSelect(platform, plats);
-    lookup();
+  function narrow(tr) {
+    const fund = cell(tr, 'fund').value, group = cell(tr, 'group');
+    const groups = showAll.checked ? null : options[fund];
+    filterSelect(group, fund && !showAll.checked ? Object.keys(groups || {}) : null);
+    const plats = !showAll.checked && fund && group.value && groups ? (groups[group.value] || []).map(String) : null;
+    filterSelect(cell(tr, 'platform'), plats);
+    lookup(tr);
   }
-  let seq = 0;
-  async function lookup() {
-    if (!fund.value || !group.value) { current.textContent = 'Pick fund, group and date'; return; }
-    const q = new URLSearchParams({fund: fund.value, group: group.value, platform: platform.value, date: eff.value});
-    const mine = ++seq;
+  const narrowAll = () => rows().forEach(narrow);
+
+  // the rate in force the day before the row's date, as a hint next to the new rate
+  async function lookup(tr) {
+    const out = tr.querySelector('[data-current]');
+    const fund = cell(tr, 'fund').value, group = cell(tr, 'group').value;
+    if (!fund || !group) { out.innerHTML = '<span class="muted">–</span>'; out.title = 'Pick fund, group and date'; return; }
+    const q = new URLSearchParams({fund, group, platform: cell(tr, 'platform').value, date: cell(tr, 'effective_from').value});
+    const mine = tr._seq = (tr._seq || 0) + 1;
     try {
       const r = await (await fetch(currentUrl + '?' + q)).json();
-      if (mine === seq) current.textContent = r.label || 'No current rate';
-    } catch (e) { current.textContent = '–'; }
+      if (mine !== tr._seq) return;
+      out.textContent = r.rate_bps != null ? r.rate_bps + ' bps' : 'None';
+      out.title = r.label || 'No current rate';
+    } catch (e) { out.textContent = '–'; }
   }
-  [fund, group, showAll].forEach(el => el.addEventListener('change', narrow));
-  [platform, eff].forEach(el => el.addEventListener('change', lookup));
 
   // A saved change for a new rebate has a group (or platform) the short list doesn't offer yet – then tick
   // "New rebate" so the full lists show and the saved choice stays selected.
@@ -269,53 +311,118 @@
     if (!(String(groupId) in known)) return true;
     return !!platformId && !(known[groupId] || []).map(String).includes(String(platformId));
   }
+  const anyNewRebate = () => rows().some(tr => isNewRebate(cell(tr, 'fund').value, cell(tr, 'group').value, cell(tr, 'platform').value));
 
-  // "4 bps = 0.04% p.a." follows the rate typed in
+  // "4 bps = 0.04% p.a." follows the rate being typed
   const bpsHint = document.getElementById('rc-bps-hint');
-  function showBps() {
-    const v = parseFloat(f('new_rate_bps').value);
+  function showBps(input) {
+    const v = parseFloat(input ? input.value : '');
     bpsHint.textContent = isNaN(v) ? '4 bps = 0.04% p.a.'
       : `${v} bps = ${(v / 100).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 6})}% p.a.`;
   }
-  f('new_rate_bps').addEventListener('input', showBps);
+
+  function clearRow(tr) {
+    ROW_FIELDS.forEach(n => cell(tr, n).value = '');
+    tr.querySelectorAll('.bad').forEach(td => td.classList.remove('bad'));
+    tr.querySelectorAll('.rate-warn').forEach(w => w.remove());
+    tr._seq = (tr._seq || 0) + 1;
+    tr.querySelector('[data-current]').innerHTML = '<span class="muted">–</span>';
+  }
+  function number() {
+    const all = rows();
+    all.forEach((tr, i) => tr.querySelector('.rowno').textContent = i + 1);
+    const n = all.filter(tr => cell(tr, 'group').value || cell(tr, 'new_rate_bps').value).length;   // fund/date may be copied in
+    document.getElementById('rc-save').textContent = !editing() && n > 1 ? 'Save ' + n + ' rate changes' : 'Save';
+  }
+  // a new row starts with the fund and date of the row above (one agreement often covers several groups)
+  function addRow() {
+    const prev = rows().at(-1), tr = prev.cloneNode(true);
+    clearRow(tr);
+    tbody.appendChild(tr);
+    cell(tr, 'fund').value = cell(prev, 'fund').value;
+    cell(tr, 'effective_from').value = cell(prev, 'effective_from').value;
+    narrow(tr); number();
+    return tr;
+  }
+  // a copy of the row (every field) just below it, to change one thing such as the group or platform
+  function copyRow(src) {
+    const tr = src.cloneNode(true);
+    clearRow(tr);
+    const below = src.nextElementSibling && src.nextElementSibling.matches('.row-errors') ? src.nextElementSibling : src;
+    below.after(tr);
+    cell(tr, 'fund').value = cell(src, 'fund').value; narrow(tr);
+    cell(tr, 'group').value = cell(src, 'group').value; narrow(tr);
+    ['platform', 'effective_from', 'new_rate_bps'].forEach(n => cell(tr, n).value = cell(src, n).value);
+    lookup(tr); window.checkRates(tr); number();
+    tr.classList.add('just-added'); setTimeout(() => tr.classList.remove('just-added'), 1200);
+    return tr;
+  }
+  function resetRows() {
+    tbody.querySelectorAll('tr.row-errors').forEach(r => r.remove());
+    rows().slice(1).forEach(r => r.remove());
+    clearRow(rows()[0]);
+  }
+
+  tbody.addEventListener('change', e => {
+    const tr = e.target.closest('tr.rc-row'); if (!tr) return;
+    e.target.closest('td').classList.remove('bad');
+    if (e.target.name === 'fund' || e.target.name === 'group') narrow(tr); else lookup(tr);
+    number();
+  });
+  tbody.addEventListener('input', e => { if (e.target.name === 'new_rate_bps') { showBps(e.target); number(); } });
+  tbody.addEventListener('focusin', e => { if (e.target.name === 'new_rate_bps') showBps(e.target); });
+  tbody.addEventListener('click', e => {
+    if (e.target.closest('[data-copy]')) { cell(copyRow(e.target.closest('tr')), 'group').focus(); return; }
+    if (!e.target.closest('[data-remove]')) return;
+    const tr = e.target.closest('tr');
+    if (tr.nextElementSibling && tr.nextElementSibling.matches('.row-errors')) tr.nextElementSibling.remove();
+    if (rows().length > 1) tr.remove(); else clearRow(tr);   // always keep one row to type in
+    number();
+  });
+  document.getElementById('rc-add-row').addEventListener('click', () => cell(addRow(), 'group').focus());
+  [showAll, existing].forEach(r => r.addEventListener('change', narrowAll));
 
   function openChange(id) {
     const fileNote = document.getElementById('rc-file-current');
+    form.reset(); resetRows();
+    form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
+    const tr = rows()[0];
     if (id === 'new') {
-      form.reset(); showAll.checked = false;
-      ['fund', 'group', 'platform', 'effective_from', 'new_rate_bps', 'notes'].forEach(n => f(n).value = '');
-      f('status').value = 'proposed';
+      setMode(false);
+      form.elements['status'].value = 'proposed'; form.elements['notes'].value = '';
       document.getElementById('rc-change-id').value = '';
-      document.getElementById('rc-title').textContent = 'Add rate card change';
-      document.getElementById('rc-delete').hidden = true;
+      document.getElementById('rc-title').textContent = 'Add rate card changes';
       fileNote.textContent = '';
-      form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
     } else {
       const c = pending[id]; if (!c) return;
-      showAll.checked = isNewRebate(c.fund, c.group, c.platform);
-      f('fund').value = c.fund; narrow();
-      f('group').value = c.group; narrow();
-      f('platform').value = c.platform; f('effective_from').value = c.effective_from;
-      f('new_rate_bps').value = c.new_rate_bps; f('status').value = c.status; f('notes').value = c.notes;
+      setMode(isNewRebate(c.fund, c.group, c.platform));
+      cell(tr, 'fund').value = c.fund; narrow(tr);
+      cell(tr, 'group').value = c.group; narrow(tr);
+      cell(tr, 'platform').value = c.platform; cell(tr, 'effective_from').value = c.effective_from;
+      cell(tr, 'new_rate_bps').value = c.new_rate_bps;
+      form.elements['status'].value = c.status; form.elements['notes'].value = c.notes;
       document.getElementById('rc-change-id').value = id;
       document.getElementById('rc-title').textContent = 'Update rate card change';
-      document.getElementById('rc-delete').hidden = false;
       fileNote.textContent = c.file ? 'Attached: ' + c.file + ' – choose a file to replace it' : '';
     }
-    narrow(); showBps(); window.checkRates(form);
+    form.classList.toggle('editing', id !== 'new');
+    document.getElementById('rc-delete').hidden = id === 'new';
+    narrow(tr); showBps(cell(tr, 'new_rate_bps')); number(); window.checkRates(form);
     dlg.showModal();
+    if (id === 'new') cell(tr, 'fund').focus();   // start typing straight away (not on the ×)
   }
   window.openRateChange = (fundId, groupId) => {
     openChange('new');
-    f('fund').value = fundId; narrow();
-    f('group').value = groupId; narrow();
+    const tr = rows()[0];
+    cell(tr, 'fund').value = fundId; narrow(tr);
+    cell(tr, 'group').value = groupId; narrow(tr);
   };
   document.querySelectorAll('[data-open-change]').forEach(el =>
     el.addEventListener('click', () => openChange(el.dataset.openChange)));
   dlg.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => dlg.close()));
-  if (dlg.dataset.openOnLoad) {   // the form came back with an error: keep what was chosen
-    showAll.checked = isNewRebate(fund.value, group.value, platform.value);
-    narrow(); showBps(); window.checkRates(form); dlg.showModal();
+  if (dlg.dataset.openOnLoad) {   // the form came back with an error: keep what was typed in every row
+    setMode(anyNewRebate());
+    narrowAll(); number(); window.checkRates(form); dlg.showModal();
   }
 })();
 </script>

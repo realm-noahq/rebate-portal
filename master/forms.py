@@ -79,6 +79,27 @@ class RateChangeForm(forms.ModelForm):
         return rc
 
 
+RATE_CHANGE_ROW_FIELDS = ["fund", "group", "platform", "effective_from", "new_rate_bps"]
+
+
+def rate_change_rows(data, files, editing=None):
+    """The Add rate card change pop-up posts one set of row fields per rate (fund, group, platform, date and new
+    rate, in row order) plus a status, notes and agreement file shared by every row. Returns one RateChangeForm per
+    filled-in row (blank rows are skipped; always at least one form). Updating a saved change uses the first row only."""
+    cols = {k: data.getlist(k) for k in RATE_CHANGE_ROW_FIELDS}
+    shared = {k: data.get(k, "") for k in ("status", "notes")}
+    n = max(len(v) for v in cols.values())
+    rows = []
+    for i in range(n):
+        row = {k: (cols[k][i] if i < len(cols[k]) else "") for k in RATE_CHANGE_ROW_FIELDS}
+        if any(row[k].strip() for k in RATE_CHANGE_ROW_FIELDS if k != "platform"):
+            rows.append(row)
+    rows = (rows or [{}])[:1] if editing else (rows or [{}])
+    # the file is checked (size, type) on the first row only; the other rows share the file it saves
+    return [RateChangeForm({**row, **shared}, files if i == 0 else None, instance=editing if i == 0 else None,
+                           auto_id=False) for i, row in enumerate(rows)]
+
+
 def load_into_rate_card(rc):
     """Add (or link) the rate card entry for a change that is Closed and loaded."""
     entry = RateCardEntry.objects.filter(fund=rc.fund, group=rc.group, platform=rc.platform,

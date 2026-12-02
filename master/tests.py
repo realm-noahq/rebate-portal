@@ -503,6 +503,39 @@ class RateChangePopupTests(TestCase):
         self.post(change_id=rc.pk, action="delete")
         self.assertFalse(RateChange.objects.exists())
 
+    def test_add_several_rows_at_once(self):
+        # three rows (one left blank) share the status, notes and agreement file
+        resp = self.post(fund=[self.stif.pk, self.stif.pk, ""], group=[self.evi.pk, self.evi.pk, ""],
+                         platform=["", self.nw.pk, ""], effective_from=["2026-10-01", "2026-10-01", ""],
+                         new_rate_bps=["5", "3", ""], status="loaded", notes="One agreement",
+                         agreement_file=SimpleUploadedFile("Evidentia.pdf", b"%PDF-1.4", content_type="application/pdf"))
+        self.assertEqual(resp.status_code, 302)
+        changes = list(RateChange.objects.order_by("new_rate"))
+        self.assertEqual([(c.platform, c.old_rate, c.new_rate) for c in changes],
+                         [(self.nw, D("0.0002"), D("0.0003")), (None, D("0.0004"), D("0.0005"))])
+        self.assertTrue(all(c.status == "loaded" and c.notes == "One agreement" and c.rate_card_entry for c in changes))
+        self.assertEqual(changes[0].agreement_file.name, changes[1].agreement_file.name)   # one stored file
+        msgs = [str(m) for m in resp.wsgi_request._messages]
+        self.assertIn("Saved 2 rate changes", msgs[0])
+
+    def test_several_rows_save_all_or_nothing(self):
+        # row 2 repeats the current rate, row 3 repeats row 1: nothing saves and the rows come back
+        resp = self.post(fund=[self.stif.pk] * 3, group=[self.evi.pk] * 3, platform=["", "", ""],
+                         effective_from=["2026-10-01", "2026-08-01", "2026-10-01"], new_rate_bps=["5", "3", "6"])
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(RateChange.objects.exists())
+        self.assertEqual(len(resp.context["rc_rows"]), 3)
+        self.assertContains(resp, "Nothing was saved")
+        self.assertContains(resp, "That is the current rate")
+        self.assertContains(resp, "Same fund, group, platform and date as row 1")
+
+    def test_update_uses_one_row(self):
+        self.post()
+        rc = RateChange.objects.get()
+        self.post(change_id=rc.pk, fund=[self.stif.pk, self.stif.pk], group=[self.evi.pk, self.evi.pk],
+                  platform=["", ""], effective_from=["2026-10-01", "2026-11-01"], new_rate_bps=["6", "7"])
+        self.assertEqual(RateChange.objects.get().new_rate, D("0.0006"))
+
 
 @override_settings(MEDIA_ROOT=TMP_MEDIA)
 class AdhocChangeTests(TestCase):

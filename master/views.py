@@ -6,6 +6,7 @@ from urllib.parse import quote, urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -15,7 +16,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .forms import AdhocChangeForm, LineRowFormSet, RateChangeForm
+from .forms import AdhocChangeForm, LineRowFormSet, RateChangeForm, rate_change_rows
 from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
@@ -278,7 +279,7 @@ def rates(request):
     period = _period(request)
     as_at = period["as_at"]
     rates_url = reverse("master:rates") + f"?{period['period_qs']}"
-    form, dialog_open, editing = RateChangeForm(), False, None
+    rc_rows, dialog_open, editing = [RateChangeForm(auto_id=False)], False, None
     adhoc_initial = {"year": period["year"], "quarter": period["q"]}
     adhoc_form, adhoc_open = AdhocChangeForm(initial=adhoc_initial), False
 
@@ -325,11 +326,26 @@ def rates(request):
             editing.delete()
             messages.success(request, f"Deleted rate change {label}.")
             return redirect(rates_url + "#changes")
-        form = RateChangeForm(request.POST, request.FILES, instance=editing)
-        if form.is_valid():
-            rc = form.save()
-            msg = (f"Saved rate change: {rc.group} {rc.fund.short_name or rc.fund.code} → {bps(rc.new_rate)} bps "
-                   f"from {rc.effective_from:%d/%m/%Y} ({rc.get_status_display()}).")
+        # one form per row; status, agreement file and notes are shared by every row. All rows save or none do.
+        rc_rows = rate_change_rows(request.POST, request.FILES, editing)
+        valid = [f.is_valid() for f in rc_rows]
+        unique = _no_duplicate_rows([(n, f) for n, (f, ok) in enumerate(zip(rc_rows, valid), 1) if ok])
+        if all(valid) and unique:
+            with transaction.atomic():
+                saved = []
+                for i, f in enumerate(rc_rows):
+                    if i and saved[0].agreement_file:   # one agreement covers every row: they share the one file
+                        f.instance.agreement_file = saved[0].agreement_file.name
+                    saved.append(f.save())
+            rc = saved[0]
+
+            def what(x):
+                return (f"{x.group} {x.fund.short_name or x.fund.code}{f' on {x.platform}' if x.platform else ''} "
+                        f"→ {bps(x.new_rate)} bps from {x.effective_from:%d/%m/%Y}")
+            if len(saved) == 1:
+                msg = f"Saved rate change: {what(rc)} ({rc.get_status_display()})."
+            else:
+                msg = f"Saved {len(saved)} rate changes ({rc.get_status_display()}): " + "; ".join(map(what, saved)) + "."
             if rc.is_loaded:
                 msg += " Added to the rate card."
             messages.success(request, msg)
@@ -340,7 +356,7 @@ def rates(request):
         if request.GET["change"] != "new":
             editing = RateChange.objects.filter(pk=request.GET["change"]).exclude(status=RateChange.LOADED).first()
             if editing:
-                form = RateChangeForm(instance=editing)
+                rc_rows = [RateChangeForm(instance=editing, auto_id=False)]
 
     book, _, results = _evaluate(as_at)
     funds = list(Fund.objects.all())
@@ -434,13 +450,28 @@ def rates(request):
                                                           "group_id": c["group"].pk, "fund_id": c["fund"].pk,
                                                           "rate": c["rate"], "lines": c["lines"]}
                        for row in group_rows for c in row["cells"] if c},
-        "form": form, "dialog_open": dialog_open, "editing": editing,
+        "rc_rows": rc_rows, "form": rc_rows[0], "dialog_open": dialog_open, "editing": editing,
+        "rc_failed": len(rc_rows) > 1 and any(f.is_bound and f.errors for f in rc_rows),
         "rc_options": _rate_change_options(),
         "rc_pending": {rc.pk: {"fund": rc.fund_id, "group": rc.group_id, "platform": rc.platform_id or "",
                                "effective_from": rc.effective_from.isoformat(), "new_rate_bps": bps(rc.new_rate),
                                "status": rc.status, "notes": rc.notes, "file": rc.agreement_name}
                        for rc in pending},
     })
+
+
+def _no_duplicate_rows(rows):
+    """Two rows for the same fund, group, platform and date can't both be saved: mark the later one.
+    rows: (row number, valid form) pairs."""
+    seen, ok = {}, True
+    for i, f in rows:
+        d = f.cleaned_data
+        key = (d["fund"].pk, d["group"].pk, d["platform"].pk if d.get("platform") else None, d["effective_from"])
+        if key in seen:
+            f.add_error("effective_from", f"Same fund, group, platform and date as row {seen[key]}.")
+            ok = False
+        seen.setdefault(key, i)
+    return ok
 
 
 def _rate_change_options():

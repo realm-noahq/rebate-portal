@@ -14,15 +14,16 @@
 /* Dark mode: the theme switch in the top bar sets data-theme on <html> (master/static/master/theme.js) */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f141b; --panel: #171d26; --text: #e4e9f1; --muted: #9aa4b5; --line: #2a3341;
-  --navy: #a9c1ee; --navy-soft: #1f2b40; --accent: #74a6f7;
+  /* neutral greys: near-black page, grey panels and top bar; blue kept for links, buttons and selected states */
+  --bg: #121212; --panel: #1e1e1e; --text: #e8e8e8; --muted: #a3a3a3; --line: #333333;
+  --navy: #ececec; --navy-soft: #2e2e2e; --accent: #74a6f7;
   --ok: #5cc98f; --ok-bg: #12301f; --warn: #e7ab52; --warn-bg: #33270f; --err: #f28b7f; --err-bg: #3b1915;
-  --info-bg: #1d2533;
-  --header-bg: #111a2b; --btn-bg: #2f6fd6; --btn-ink: #fff;
-  --field: #1d2430; --field-line: #3a4556; --head-bg: #1b222d; --row-hover: #1f2834;
+  --info-bg: #262626;
+  --header-bg: #2b2b2b; --btn-bg: #2f6fd6; --btn-ink: #fff;
+  --field: #262626; --field-line: #474747; --head-bg: #242424; --row-hover: #2a2a2a;
   --pending-bg: #2b2416; --pending-hover: #352c19; --warn-line: #6a5220; --nomatch-bg: #3a2c12;
-  --progress-ink: #e3eeff; --check-ink: #ffe3a6; --done-ink: #d6f6e4; --shadow: rgba(0, 0, 0, .55);
-  --scroll-thumb: #465265;
+  --progress-ink: #e3eeff; --check-ink: #ffe3a6; --done-ink: #d6f6e4; --shadow: rgba(0, 0, 0, .6);
+  --scroll-thumb: #4d4d4d;
   /* Tracker status colours: strong enough to stand out from the dark panels, with light text */
   --st-progress: #2a5aa6; --st-progress-line: #5b8fe0; --st-check: #6b4f12; --st-check-line: #c0943a;
   --st-done: #1d5a3c; --st-done-line: #48a874;
@@ -143,7 +144,12 @@ dialog.modal::backdrop { background: rgba(16, 24, 40, .45); }
 dialog.modal form { padding: 18px 20px; }
 .modal-head { display: flex; align-items: center; margin-bottom: 12px; }
 .modal-head h2 { margin: 0; font-size: 18px; }
-.icon-btn { margin-left: auto; border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: var(--muted); }
+.icon-btn { margin-left: auto; border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: var(--muted);
+  width: 32px; height: 32px; padding: 0 0 2px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn:hover { background: var(--row-hover); color: var(--text); }
+/* pop-ups put focus on their × when they open: no browser ring for that, a soft blue one when using the keyboard */
+.icon-btn:focus { outline: none; }
+.icon-btn:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
 .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--text); }
 .form-grid label.wide, .form-grid .rate-pair { grid-column: 1 / -1; }
@@ -351,3 +357,38 @@ dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100v
 .theme-toggle .i-sun { display: none; }
 :root[data-theme="dark"] .theme-toggle .i-sun { display: block; }
 :root[data-theme="dark"] .theme-toggle .i-moon { display: none; }
+
+/* Add rate card changes: one row per rate, shared status / agreement / notes */
+dialog.modal.rc-modal { width: min(1060px, calc(100vw - 32px)); }
+.rc-intro { margin: 0 0 8px; }
+.grid-entry.rc-grid { min-width: 860px; width: 100%; }
+.rc-grid .col-fund, .rc-grid .col-group { min-width: 170px; }
+.rc-grid .col-platform { min-width: 130px; } .rc-grid .col-date { width: 140px; }
+.rc-grid .col-current { width: 90px; white-space: nowrap; font-size: 13px; }
+.rc-grid .col-rate { width: 120px; }
+.rc-grid .rate-warn { display: block; white-space: normal; max-width: 220px; }
+.rc-actions { margin: 8px 0 14px; }
+#rc-form.editing .new-only { display: none; }
+/* rate card change pop-up: "Change an existing rate" or "New rebate", chosen before filling in the rows */
+.rc-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+.rc-mode-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--field-line);
+  border-radius: 8px; background: var(--field); cursor: pointer; font-size: 14px; }
+.rc-mode-opt:hover { border-color: var(--accent); }
+.rc-mode-opt input { margin: 3px 0 0; accent-color: var(--accent); }
+.rc-mode-opt > span { display: flex; flex-direction: column; gap: 2px; }
+.rc-mode-opt:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--navy-soft); }
+#rc-form.editing .rc-mode-opt:not(:has(input:checked)) { opacity: .6; }
+@media (max-width: 640px) { .rc-mode { grid-template-columns: 1fr; } }
+.rc-grid .row-tools { white-space: nowrap; width: 52px; }
+.rc-grid .row-tools .link-btn { font-size: 16px; padding: 0 4px; vertical-align: middle; }
+.row-tool { border: 0; background: none; padding: 2px; color: var(--muted); cursor: pointer; vertical-align: middle; line-height: 0; border-radius: 4px; }
+.row-tool:hover { color: var(--accent); background: var(--bg); }
+.row-tool svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rc-grid tr.just-added td { animation: rc-flash 1.2s ease-out; }
+@keyframes rc-flash { from { background: var(--navy-soft); } to { background: transparent; } }
+
+/* dark top bar is grey, so its links are plain light grey rather than the light blue used on navy */
+:root[data-theme="dark"] header.top { border-bottom: 1px solid #3a3a3a; }
+:root[data-theme="dark"] header.top nav a, :root[data-theme="dark"] header.top .user { color: #c8c8c8; }
+:root[data-theme="dark"] dialog.modal { border: 1px solid #3a3a3a; }
+:root[data-theme="dark"] dialog.modal::backdrop { background: rgba(0, 0, 0, .65); }

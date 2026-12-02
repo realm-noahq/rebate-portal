@@ -269,19 +269,19 @@ a.viewlink, a.inlineviewlink { --ico: var(--ico-eye); }
 /* ---- dark mode (switch in the top bar; see master/static/master/theme.js) ---- */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --rh-bg: #0f141b; --rh-panel: #171d26; --rh-text: #e4e9f1; --rh-muted: #9aa4b5; --rh-line: #2a3341;
-  --rh-navy: #a9c1ee; --rh-navy-hover: #c4d5f5; --rh-accent: #74a6f7;
-  --rh-header: #111a2b; --rh-field: #1d2430; --rh-field-line: #3a4556; --rh-head-bg: #1b222d; --rh-hover: #1f2834;
-  --rh-soft: #1f2b40; --rh-selected: #22304a; --rh-err: #f28b7f; --rh-err-bg: #3b1915; --rh-shadow: rgba(0, 0, 0, .55);
+  --rh-bg: #121212; --rh-panel: #1e1e1e; --rh-text: #e8e8e8; --rh-muted: #a3a3a3; --rh-line: #333333;
+  --rh-navy: #ececec; --rh-navy-hover: #ffffff; --rh-accent: #74a6f7;
+  --rh-header: #2b2b2b; --rh-field: #262626; --rh-field-line: #474747; --rh-head-bg: #242424; --rh-hover: #2a2a2a;
+  --rh-soft: #2e2e2e; --rh-selected: #2c2c2c; --rh-err: #f28b7f; --rh-err-bg: #3b1915; --rh-shadow: rgba(0, 0, 0, .6);
   --rh-ok: #5cc98f; --rh-ok-bg: #12301f; --rh-btn: #2f6fd6; --rh-btn-hover: #4a82e0;
   --body-medium-color: #c3cad6;
   --message-success-bg: #12301f; --message-warning-bg: #33270f;
-  --selected-bg: #1d2533;
+  --selected-bg: #262626;
   --button-bg: #2f6fd6; --button-hover-bg: #4a82e0; --default-button-bg: #2f6fd6; --default-button-hover-bg: #4a82e0;
   --object-tools-bg: #2f6fd6; --object-tools-hover-bg: #4a82e0;
-  --close-button-bg: #3a4556; --close-button-hover-bg: #4b5769;
+  --close-button-bg: #3d3d3d; --close-button-hover-bg: #4d4d4d;
   --delete-button-bg: #b42318; --delete-button-hover-bg: #d0352a;
-  --link-hover-color: #a9c1ee; --link-selected-fg: #c4d5f5;
+  --link-hover-color: #a9c7f9; --link-selected-fg: #ececec;
 }
 :root[data-theme="dark"] #changelist .actions.rh-actions .rh-add,
 :root[data-theme="dark"] #changelist .actions.rh-actions .rh-add:visited { background: #2f6fd6; }
@@ -378,3 +378,6 @@ img[src$="admin/img/icon-unknown.svg"], img[src$="admin/img/icon-unknown-alt.svg
 #content .field-paid_lines label { display: none; }   /* the section heading says what it is */
 #content .field-paid_lines .readonly { width: 100%; padding: 0; margin: 0; }
 #content .field-paid_lines > div, #content .field-paid_lines .flex-container { width: 100%; display: block; }
+
+:root[data-theme="dark"] .rh-top { border-bottom: 1px solid #3a3a3a; }
+:root[data-theme="dark"] .rh-top .rh-nav a:link, :root[data-theme="dark"] .rh-top .rh-nav a:visited { color: #c8c8c8; }

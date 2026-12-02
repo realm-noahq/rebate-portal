@@ -495,7 +495,7 @@ class AddMappingFromChecksTests(TestCase):
         sec = next(x for x in resp.context["sections"] if x["title"] == "Rate card entries with no lines")
         (add_line, show), = [row for row, r in zip(sec["links"], sec["rows"]) if r[1] == orphan]
         self.assertEqual(add_line[0], "Add line")
-        self.assertIn(f"/admin/master/rebateline/add/?fund={self.stif.pk}&group={orphan.pk}&next=", add_line[1])
+        self.assertIn(reverse("master:add_lines") + f"?fund={self.stif.pk}&group={orphan.pk}&next=", add_line[1])
         # the rate opens on the rate card on the Rates tab, not an admin form
         self.assertEqual(show[0], "Show rates")
         self.assertTrue(show[1].startswith("/rates/?") and show[1].endswith(f"#rate-card-{orphan.pk}-{self.stif.pk}"))
@@ -507,8 +507,8 @@ class AddMappingFromChecksTests(TestCase):
         self.assertFalse(RateCardEntry.objects.filter(pk=e.pk).exists())
         self.assertEqual(RateCardEntry.history.filter(id=e.pk).latest("history_date").history_change_reason,
                          "Removed from the rate card on the Rates tab")
-        # the Add line form opens with the fund and group already filled in
-        form = self.client.get(add_line[1]).context["adminform"].form
+        # Add lines opens with the fund and group already filled in on the first row
+        form = self.client.get(add_line[1]).context["formset"].forms[0]
         self.assertEqual((str(form.initial["fund"]), str(form.initial["group"])), (str(self.stif.pk), str(orphan.pk)))
 
     def test_add_one_and_add_all(self):
@@ -750,6 +750,9 @@ class QuarterTrackerTests(TestCase):
         page = self.client.get(url, {"year": 2026, "q": 3, "status": "complete"})
         self.assertEqual(dict((c, n) for c, _, n in page.context["status_counts"])["not_started"], 1)  # boxes ignore status
         self.assertContains(page, "Clear filters")
+        # the count at the right of the filter bar: rows shown, of all rows in the quarter
+        self.assertContains(page, '<b>1</b> of 2 rows')
+        self.assertContains(self.client.get(url, {"year": 2026, "q": 3}), '<b>2</b> rows')
 
 
 class TrackerDashboardImportTests(TestCase):
@@ -810,10 +813,21 @@ class AddLinesTests(TestCase):
     def test_page(self):
         page = self.client.get(reverse("master:add_lines") + "?next=/lines/")
         self.assertContains(page, "starting at <b>R0003</b>")
-        self.assertEqual(len(page.context["formset"].forms), 5)
-        self.assertContains(page, 'name="form-4-fund"')
+        # one row to start with; + Add row appends more
+        self.assertEqual(len(page.context["formset"].forms), 1)
+        self.assertContains(page, 'name="form-0-fund"')
+        self.assertNotContains(page, 'name="form-1-fund"')
+        self.assertContains(page, 'id="add-row"')
         self.assertNotContains(page, 'name="form-0-row_id"')
-        self.assertContains(self.client.get(reverse("master:lines")), "Add several lines")
+        # Master data has one Add lines button, which opens this page
+        lines = self.client.get(reverse("master:lines")).content.decode()
+        self.assertIn(reverse("master:add_lines") + "?next=", lines)
+        self.assertNotIn("Add several lines", lines)
+        self.assertNotIn("/admin/master/rebateline/add/", lines)
+
+    def test_first_row_prefilled(self):
+        page = self.client.get(reverse("master:add_lines") + f"?fund={self.stif.pk}&group={self.evi.pk}&platform=x")
+        self.assertEqual(page.context["formset"].forms[0].initial, {"fund": str(self.stif.pk), "group": str(self.evi.pk)})
 
     def test_saves_filled_rows_in_order(self):
         resp = self.client.post(reverse("master:add_lines"), self.data(
@@ -827,7 +841,7 @@ class AddLinesTests(TestCase):
         self.assertEqual((a.platform, a.managed_portfolio, a.start_date), (self.hub, "Growth", date(2026, 7, 1)))
         self.assertEqual((b.platform, b.dealer_group), (self.nw, "Halpin Wealth Partners Pty Ltd"))
         self.assertIn("ABN 72 633 241 068", b.note)
-        self.assertEqual(a.history.first().history_change_reason, "Added with Add several lines")
+        self.assertEqual(a.history.first().history_change_reason, "Added on Master data (Add lines)")
 
     def test_an_invalid_row_saves_nothing(self):
         resp = self.client.post(reverse("master:add_lines"), self.data(

@@ -195,13 +195,14 @@ def lines(request):
     })
 
 
-ADD_ROWS = 5
+ADD_ROWS = 1   # the page opens with one row; + Add row (or pasting from Excel) adds more
 
 
 @login_required
 def add_lines(request):
-    """Add several master lines at once: a grid of rows (Excel rows can be pasted in). Blank rows are ignored;
-    Row IDs are given in order when the lines are saved. Nothing is saved unless every filled row is valid."""
+    """Add master lines: one row to start with, more added as needed (Excel rows can be pasted in). Blank rows are
+    ignored; Row IDs are given in order when the lines are saved. Nothing is saved unless every filled row is valid.
+    ?fund= / ?platform= / ?group= fill in the first row (used by the Overview checks)."""
     from django.db import transaction
     from .templatetags.rebate import safe_next
     back = safe_next(request) or reverse("master:lines")
@@ -213,7 +214,7 @@ def add_lines(request):
                 lines = []
                 for form in filled:
                     line = form.save(commit=False)
-                    line._change_reason = "Added with Add several lines"
+                    line._change_reason = "Added on Master data (Add lines)"
                     line.save()
                     lines.append(line)
             ids = lines[0].row_id if len(lines) == 1 else f"{lines[0].row_id} to {lines[-1].row_id}"
@@ -222,7 +223,8 @@ def add_lines(request):
         if formset.is_valid():
             messages.error(request, "Every row is blank – nothing to add.")
     else:
-        formset = LineRowFormSet(queryset=RebateLine.objects.none())
+        start = {k: request.GET[k] for k in ("fund", "platform", "group") if request.GET.get(k, "").isdigit()}
+        formset = LineRowFormSet(queryset=RebateLine.objects.none(), initial=[start] if start else None)
         formset.extra = ADD_ROWS
     return render(request, "master/add_lines.html", {
         "formset": formset, "back": back, "next_id": RebateLine.next_row_id(),
@@ -589,8 +591,9 @@ def _check_sections(results, all_lines, period):
         "warn",
         # the fix is usually to add the missing master line (prefilled with this fund, group and platform),
         # or to correct / remove the rate
-        links=[[("Add line", admin("rebateline_add", query={"fund": e.fund_id, "group": e.group_id,
-                                                              **({"platform": e.platform_id} if e.platform_id else {})})),
+        links=[[("Add line", reverse("master:add_lines") + "?" + urlencode(
+                    {"fund": e.fund_id, "group": e.group_id, **({"platform": e.platform_id} if e.platform_id else {})})
+                 + "&" + back),
                 ("Show rates", card_link(e.group_id, e.fund_id))] for e in unused])
 
     no_start = [l for l in all_lines if not l.start_date]

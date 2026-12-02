@@ -33,7 +33,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 | Page | What it does |
 |---|---|
 | Overview | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
-| Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. **Add line** opens the full form for one line; **Add several lines** is a grid for many at once (type them, or paste rows from Excel, Fund to Note); Row IDs are given in order on save. |
+| Master data | The v6 `Rebate_Master` table with status and rates worked out for any date. Filter, search, download to Excel. **Add lines** opens a row to fill in; **+ Add row** adds another, or paste rows from Excel (Fund to Note) and rows are added to fit. Row IDs are given in order on save. |
 | Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), or to remove an entry made by mistake. |
 | Data checks | The v6 Data Check rules plus duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
 | Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete; the row colour follows). Click a row for its master lines, the rate in the quarter, anything worth checking (⚑), a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status. **Download Excel** gives the tracker's Dashboard columns with status and notes. Status and notes are kept per quarter, with history. |
@@ -45,7 +45,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
   Leave Platform blank for all platforms. A platform-specific entry beats an all-platforms entry.
 * **One-off rate for a single line:** add an override on the line. To end it, add another override with the rate left blank.
 * **Remove a line:** set its End Date. Don't delete it.
-* **New line:** the Row ID is pre-filled with the next free number.
+* **New line:** Master data → **Add lines**. The Row ID is given by the system when it's saved.
 * **Rate change register:** log each agreed change and add a row per platform (notified → confirmed → seen in data),
   so you can see which platforms still need chasing.
 

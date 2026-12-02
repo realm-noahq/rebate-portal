@@ -4,8 +4,9 @@
 <div class="page-head">
   <div>
     <h1>Add lines</h1>
-    <p class="sub">One master line per row. Type, or copy rows from Excel and paste them into the first cell
-      (columns in this order: Fund, Platform, Rebate group, Dealer group … Note). Blank rows are skipped.
+    <p class="sub">One master line per row. Fill in the row, and use <b>+ Add row</b> for each more line – or copy
+      rows from Excel and paste them into the first cell (columns in this order: Fund, Platform, Rebate group,
+      Dealer group … Note); rows are added to fit. Blank rows are skipped.
       Row IDs are given in order when you save, starting at <b>{{ next_id }}</b>.</p>
   </div>
   <div class="row-actions">
@@ -50,13 +51,12 @@
   {% endwith %}
   <div class="grid-actions">
     <button type="button" class="btn ghost" id="add-row">+ Add row</button>
-    <button type="button" class="btn ghost" id="add-five">+ 5 rows</button>
     <span class="muted" id="count"></span>
     <span class="spacer"></span>
     <button class="btn" id="save">Save lines</button>
   </div>
   <p class="sub legend">Need code mappings or a direct client on a line? Add it here, then open it from Master data,
-    or use <a href="{% url 'admin:master_rebateline_add' %}?next={{ back|urlencode }}">Add one line</a>.
+    or use <a href="{% url 'admin:master_rebateline_add' %}?next={{ back|urlencode }}">the full line form</a>.
     Dealer group keeps the company name only; any ABN / AFSL text you paste moves to the Note.</p>
 </form>
 {{ aliases|json_script:"aliases" }}
@@ -83,6 +83,7 @@
   }
   function number() {
     rows().forEach((tr, i) => tr.querySelector('.rowno').textContent = i + 1);
+    document.getElementById('grid').classList.toggle('single', rows().length < 2);   // fill-down needs 2+ rows
     const n = rows().filter(filled).length;
     document.getElementById('count').textContent = n ? n + ' row' + (n > 1 ? 's' : '') + ' to add' : '';
     document.getElementById('save').textContent = n > 1 ? 'Save ' + n + ' lines' : 'Save line';
@@ -143,7 +144,10 @@
   });
   tbody.addEventListener('input', number);
   tbody.addEventListener('click', e => {
-    if (e.target.closest('[data-remove]')) { e.target.closest('tr').remove(); number(); }
+    if (!e.target.closest('[data-remove]')) return;
+    e.target.closest('tr').remove();
+    if (!rows().length) addRow();   // always keep one row to type in
+    number();
   });
   document.querySelector('#grid thead').addEventListener('click', e => {
     const b = e.target.closest('[data-fill]'); if (!b) return;
@@ -153,7 +157,6 @@
     number();
   });
   document.getElementById('add-row').addEventListener('click', () => cell(addRow(), 'fund').focus());
-  document.getElementById('add-five').addEventListener('click', () => { for (let i = 0; i < 5; i++) addRow(); });
   number();
 })();
 </script>

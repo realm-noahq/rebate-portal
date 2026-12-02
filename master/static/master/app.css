@@ -118,6 +118,9 @@ ul.messages { list-style: none; padding: 0; margin: 0 0 12px; }
 .msg.warning { background: var(--warn-bg); color: var(--warn); }
 /* Filter button and Clear filters: same height and bottom edge as the dropdowns beside them */
 form.filters > .btn:not(.icon) { padding-top: 4px; padding-bottom: 4px; }
+/* Tracker: rows shown, at the right end of the filter bar */
+form.filters .row-count { margin-left: auto; align-self: end; padding: 4px 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
+form.filters .row-count b { color: var(--text); }
 .clear-filters { align-self: end; display: inline-flex; align-items: center; padding: 4px 12px; border: 1px solid transparent;
   border-radius: 6px; background: var(--info-bg); color: var(--text); }
 .clear-filters:hover { background: var(--navy-soft); text-decoration: none; }
@@ -286,6 +289,7 @@ dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100v
 .grid-entry tr.row-errors td { color: var(--err); font-size: 12px; padding-top: 0; }
 .fill-down { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 12px; }
 .fill-down:hover { color: var(--accent); }
+.grid-entry.single .fill-down { visibility: hidden; }
 .grid-actions { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .grid-actions .spacer { flex: 1; }
 

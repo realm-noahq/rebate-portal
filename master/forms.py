@@ -151,7 +151,7 @@ class AdhocChangeForm(forms.Form):
 
 
 class LineRowForm(forms.ModelForm):
-    """One row on the Add several lines page. Row IDs are given by the system when the rows are saved."""
+    """One row on the Add lines page. Row IDs are given by the system when the rows are saved."""
 
     class Meta:
         model = RebateLine

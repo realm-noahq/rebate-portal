@@ -89,8 +89,36 @@ class DirectClient(models.Model):
         return f"{self.group} · {who}" if who else str(self.group)
 
 
+class RateCardItem(models.Model):
+    """A rebate agreement: one rebate group × one fund on the rate card.
+
+    Its rates (RateCardEntry, effective-dated, with platform exceptions) and the master lines it covers hang off it.
+    The app creates it with the first rate for the group and fund; lines are linked to it when they are saved."""
+
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="rate_card_items")
+    group = models.ForeignKey(RebateGroup, on_delete=models.PROTECT, related_name="rate_card_items")
+    note = models.TextField(blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = [Lower("group__name"), "fund__code"]
+        verbose_name = "rate card item"
+        constraints = [models.UniqueConstraint(fields=["fund", "group"], name="uniq_rate_card_item")]
+
+    def __str__(self):
+        return f"{self.group} – {self.fund.short_name or self.fund.code}"
+
+    @classmethod
+    def for_pair(cls, fund_id, group_id):
+        return cls.objects.filter(fund_id=fund_id, group_id=group_id).first() if fund_id and group_id else None
+
+
 class RebateLine(models.Model):
-    """One row of the master list: a fund held via a platform for a rebate group/portfolio."""
+    """One row of the master list: a fund held via a platform for a rebate group/portfolio.
+
+    Every line belongs to a rate card item (its group × fund), which gives it its rate. Fund and group are kept on
+    the line too, always the same as the rate card item's, so lists, exports and reports read them directly.
+    A planned line (e.g. a launch not yet agreed) has no rate card item yet and is left out of rates and the Tracker."""
 
     row_id = models.CharField("Row ID", max_length=12, unique=True, editable=False,
                               help_text="Assigned by the system when the line is first saved.")
@@ -109,6 +137,10 @@ class RebateLine(models.Model):
     direct_client = models.ForeignKey(DirectClient, on_delete=models.SET_NULL, null=True, blank=True,
                                       related_name="lines",
                                       help_text="Only for lines paid directly: who is paid, and how.")
+    planned = models.BooleanField(default=False, help_text="Not live yet and no rate agreed (e.g. a launch being "
+                                  "set up). Left out of rates, checks and the Tracker until it's unticked.")
+    rate_card = models.ForeignKey(RateCardItem, on_delete=models.PROTECT, null=True, blank=True, editable=False,
+                                  related_name="lines", help_text="Set by the app from the fund and rebate group.")
     history = HistoricalRecords()
 
     class Meta:
@@ -121,10 +153,23 @@ class RebateLine(models.Model):
     def clean(self):
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError({"end_date": "End date is before start date."})
+        if self.planned or not self.fund_id:
+            return
+        if not self.group_id:
+            raise ValidationError({"group": "Pick the rebate group, or tick Planned if there's no agreement yet."})
+        if not RateCardItem.for_pair(self.fund_id, self.group_id):
+            raise ValidationError({"group": f"There's no rate card for {self.group} – "
+                                            f"{self.fund.short_name or self.fund.code} yet. Add its rate on the Rates "
+                                            "tab first (+ Rate card change → New rebate), or tick Planned."})
+        if self.direct_client_id and self.direct_client.group_id != self.group_id:
+            raise ValidationError({"direct_client": f"That direct client is in {self.direct_client.group}, "
+                                                    f"not {self.group}."})
 
     def save(self, *args, **kwargs):
         if not self.row_id:   # Row IDs are assigned by the system, in order
             self.row_id = RebateLine.next_row_id()
+        # the rate card item always follows the line's fund and group (planned lines may have none yet)
+        self.rate_card = RateCardItem.for_pair(self.fund_id, self.group_id)
         super().save(*args, **kwargs)
 
     @staticmethod
@@ -156,6 +201,8 @@ class RateCardEntry(models.Model):
     rate = models.DecimalField(**RATE, help_text="Decimal, e.g. 0.0004 for 4 bps.")
     reference = models.CharField("Reference / approval", max_length=255, blank=True)
     note = models.TextField(blank=True)
+    item = models.ForeignKey(RateCardItem, on_delete=models.PROTECT, related_name="entries", editable=False,
+                             help_text="The rebate group × fund this rate is for (set by the app).")
     history = HistoricalRecords()
 
     class Meta:
@@ -179,6 +226,33 @@ class RateCardEntry(models.Model):
         if dup.exists():
             raise ValidationError("There is already a rate for this fund, group and platform from that date. "
                                   "Use a different effective date.")
+
+    def save(self, *args, **kwargs):
+        # the first rate for a group × fund creates its rate card item; fund and group always match the item
+        self.item, made = RateCardItem.objects.get_or_create(fund_id=self.fund_id, group_id=self.group_id)
+        super().save(*args, **kwargs)
+        if made:   # lines already saved for this pair (planned ones too) now have their rate card
+            RebateLine.objects.filter(fund_id=self.fund_id, group_id=self.group_id, rate_card__isnull=True).update(
+                rate_card=self.item)
+
+    def removal_problem(self):
+        """Why this rate can't be taken off the rate card, or "" if it can: the last rate of a rate card item
+        can't go while lines that aren't planned still use it."""
+        if self.item.entries.exclude(pk=self.pk).exists():
+            return ""
+        live = self.item.lines.filter(planned=False).count()
+        if live:
+            return (f"It's the only rate for {self.item}, and {live} line{'s' if live != 1 else ''} use it. "
+                    "End or move those lines first, or correct the rate instead.")
+        return ""
+
+    def delete(self, *args, **kwargs):
+        item = self.item
+        result = super().delete(*args, **kwargs)
+        if not item.entries.exists() and not item.lines.exists():
+            item._change_reason = "Its last rate was taken off the rate card"
+            item.delete()
+        return result
 
 
 class AdhocChange(models.Model):
@@ -250,6 +324,11 @@ class CodeMapping(models.Model):
 
     def __str__(self):
         return f"{self.platform.name}: {self.code} → {self.group}"
+
+    def clean(self):
+        if self.line_id and self.group_id and self.line.group_id and self.line.group_id != self.group_id:
+            raise ValidationError({"group": f"Line {self.line.row_id} is in {self.line.group}; "
+                                            "the mapping's group has to be the same."})
 
 
 def agreement_upload_path(instance, filename):

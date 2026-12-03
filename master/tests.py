@@ -110,14 +110,21 @@ class PageTests(TestCase):
         self.assertNotContains(rates, "<h2>Ad hoc changes</h2>")
         self.assertContains(rates, 'id="rate-card"')
         self.assertContains(rates, f'data-card="{self.evi.pk}-{self.stif.pk}"')
-        self.assertNotContains(rates, 'class="idle-group"')   # Evidentia has active lines
-        # a group whose lines have all ended is hidden on the rate card (still there for its history)
+        self.assertNotContains(rates, 'idle-card"')   # Evidentia has active lines
+        # the rate card is a table: one row per agreement, with its rate, lines and a link to its page
+        row = rates.context["card_rows"][0]
+        self.assertEqual((row["group"], row["fund"], row["lines"]), (self.evi, self.stif, 2))
+        self.assertContains(rates, f'href="{row["url"]}">Open</a>')
+        # an agreement whose lines have all ended is hidden (still there for its history); one with no lines yet shows
         ended = RebateGroup.objects.create(name="Ended group")
         RateCardEntry.objects.create(fund=self.stif, group=ended, effective_from=date(2020, 1, 1), rate=D("0.0003"))
         RebateLine.objects.create(fund=self.stif, platform=self.hub, group=ended, end_date=date(2024, 6, 30))
+        fresh = RebateGroup.objects.create(name="Fresh group")
+        RateCardEntry.objects.create(fund=self.stif, group=fresh, effective_from=date(2026, 1, 1), rate=D("0.0003"))
         rates = self.client.get(reverse("master:rates"), {"as_at": "2026-09-30"})
-        self.assertContains(rates, '<tr class="idle-group" hidden>', count=1)
-        self.assertContains(rates, "1 group with active lines")
+        self.assertContains(rates, 'idle-card"', count=1)
+        self.assertContains(rates, "no lines yet", count=1)
+        self.assertContains(rates, "1 agreement with active lines")
         self.assertContains(rates, 'data-n="1">show 1</button>')
         self.assertEqual([r["active"] for r in rates.context["platform_rows"] if r["platform"] == self.hub], [1])
         resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
@@ -779,7 +786,7 @@ class DuplicateRateCheckLinkTests(TestCase):
     def test_show_entries_link_lists_the_duplicates(self):
         e = RateCardEntry.objects.filter(platform__isnull=True).first()
         RateCardEntry.objects.bulk_create([RateCardEntry(fund=e.fund, group=e.group, effective_from=e.effective_from,
-                                                         rate=D("0.0009"))])  # bypasses the duplicate validation
+                                                         rate=D("0.0009"), item=e.item)])  # bypasses the duplicate validation
         resp = self.client.get(reverse("master:overview"))
         sec = next(x for x in resp.context["sections"] if x["title"] == "Duplicate rate card entries")
         (label, url), = sec["links"][0]
@@ -1080,7 +1087,7 @@ class AddLinesTests(TestCase):
             {"fund": self.stif.pk, "platform": self.hub.pk, "group": self.evi.pk, "managed_portfolio": "Growth",
              "start_date": "2026-07-01"},
             {},   # blank row: skipped
-            {"fund": self.stif.pk, "platform": self.nw.pk, "dealer_group":
+            {"fund": self.stif.pk, "platform": self.nw.pk, "group": self.evi.pk, "dealer_group":
                 "Halpin Wealth Partners Pty Ltd ABN 72 633 241 068 AFSL 517210"}))
         self.assertRedirects(resp, "/lines/?platform=1", fetch_redirect_response=False)
         a, b = RebateLine.objects.filter(row_id__in=["R0003", "R0004"]).order_by("row_id")
@@ -1127,3 +1134,94 @@ class RateCardDownloadTests(TestCase):
                                 ("OMF3725AU", "Netwealth", "Evidentia", date(2020, 1, 1), 0.0002)])
         self.assertIn("Rate_Card", ws.tables)
         self.assertEqual(ws.tables["Rate_Card"].ref, "A1:F4")
+
+
+class RateCardItemTests(TestCase):
+    """The rate card item (group × fund) is the agreement: rates and lines hang off it; planned lines wait."""
+
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+        cls.zen = RebateGroup.objects.create(name="Zenith")
+
+    def add_lines(self, *rows):
+        d = {"form-TOTAL_FORMS": len(rows), "form-INITIAL_FORMS": 0, "form-MIN_NUM_FORMS": 0,
+             "form-MAX_NUM_FORMS": 1000}
+        for i, r in enumerate(rows):
+            d.update({f"form-{i}-{k}": v for k, v in r.items()})
+        return self.client.post(reverse("master:add_lines"), d)
+
+    def test_rates_and_lines_share_the_item(self):
+        from .models import RateCardItem
+        item = RateCardItem.objects.get(fund=self.stif, group=self.evi)
+        self.assertEqual(set(item.entries.values_list("pk", flat=True)), set(RateCardEntry.objects.values_list("pk", flat=True)))
+        self.assertEqual({self.line.rate_card, self.nw_line.rate_card}, {item})
+
+    def test_line_needs_a_rate_card_unless_planned(self):
+        r = self.add_lines({"fund": self.stif.pk, "platform": self.hub.pk, "group": self.zen.pk})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "no rate card for Zenith")
+        r = self.add_lines({"fund": self.stif.pk, "platform": self.hub.pk})
+        self.assertContains(r, "or tick Planned")
+        self.assertEqual(RebateLine.objects.count(), 2)
+        # planned: saved with no rate card, kept out of rates and the Tracker
+        r = self.add_lines({"fund": self.stif.pk, "platform": self.hub.pk, "group": self.zen.pk, "planned": "on",
+                            "start_date": "2026-07-01"})
+        self.assertEqual(r.status_code, 302)
+        line = RebateLine.objects.get(group=self.zen)
+        self.assertTrue(line.planned)
+        self.assertIsNone(line.rate_card)
+        res = RateBook().evaluate(line, date(2026, 9, 30))
+        self.assertEqual((res.status, res.check), ("Planned", "OK"))
+        tracker = self.client.get(reverse("master:quarter") + "?year=2026&q=3")
+        self.assertFalse(any(r["group"] == self.zen for r in tracker.context["rows"]))
+        # the first rate for Zenith – STIF creates its rate card and the planned line is linked to it
+        RateCardEntry.objects.create(fund=self.stif, group=self.zen, effective_from=date(2026, 7, 1), rate=D("0.0005"))
+        line.refresh_from_db()
+        self.assertEqual(line.rate_card.group, self.zen)
+
+    def test_last_rate_cant_go_while_lines_use_it(self):
+        from .models import RateCardItem
+        e = RateCardEntry.objects.create(fund=self.stif, group=self.zen, effective_from=date(2026, 1, 1), rate=D("0.0005"))
+        RebateLine.objects.create(fund=self.stif, platform=self.hub, group=self.zen)
+        r = self.client.post(reverse("master:rates"), {"form_kind": "card", "entry_id": e.pk}, follow=True)
+        self.assertContains(r, "Not removed. It&#x27;s the only rate for Zenith – STIF, and 1 line use it.")
+        self.assertTrue(RateCardEntry.objects.filter(pk=e.pk).exists())
+        # with no lines it goes, and so does its rate card
+        RebateLine.objects.filter(group=self.zen).delete()
+        self.client.post(reverse("master:rates"), {"form_kind": "card", "entry_id": e.pk})
+        self.assertFalse(RateCardEntry.objects.filter(pk=e.pk).exists())
+        self.assertFalse(RateCardItem.objects.filter(group=self.zen).exists())
+
+    def test_rate_card_page(self):
+        from .models import RateCardItem
+        item = RateCardItem.objects.get(fund=self.stif, group=self.evi)
+        page = self.client.get(reverse("master:rate_card_item", args=[item.pk]))
+        self.assertContains(page, "Evidentia · STIF")
+        self.assertContains(page, "R0001")
+        self.assertContains(page, "R0002")
+        self.assertContains(page, "3 → 4")             # the 1/8/2026 increase
+        self.assertContains(page, "Netwealth: 2 bps")  # platform exception
+        self.assertContains(page, f"#change-{self.stif.pk}-{self.evi.pk}")
+        # Master data links each line's group to its rate card; the Rates pop-up has the link too
+        lines = self.client.get(reverse("master:lines"))
+        self.assertContains(lines, reverse("master:rate_card_item", args=[item.pk]))
+        rates = self.client.get(reverse("master:rates"))
+        self.assertEqual(rates.context["card_names"][f"{self.evi.pk}-{self.stif.pk}"]["url"],
+                         reverse("master:rate_card_item", args=[item.pk]))
+
+    def test_end_all_lines(self):
+        from .models import RateCardItem
+        item = RateCardItem.objects.get(fund=self.stif, group=self.evi)
+        later = RebateLine.objects.create(fund=self.stif, platform=self.hub, group=self.evi, start_date=date(2027, 1, 1))
+        url = reverse("master:rate_card_item", args=[item.pk])
+        r = self.client.post(url, {"action": "end_lines", "end_date": "2026-12-31", "reason": "agreement ended"},
+                             follow=True)
+        self.assertContains(r, "Ended 2 lines on 31/12/2026.")
+        self.assertContains(r, f"Not ended, as they start after that date: {later.row_id}.")
+        self.line.refresh_from_db()
+        self.assertEqual(self.line.end_date, date(2026, 12, 31))
+        self.assertEqual(self.line.history.first().history_change_reason,
+                         "Ended with all lines of Evidentia – STIF: agreement ended")
+        r = self.client.post(url, {"action": "end_lines", "end_date": "2026-12-31", "reason": ""}, follow=True)
+        self.assertContains(r, "Say why the lines end")

@@ -1,0 +1,106 @@
+{% extends "master/base.html" %}{% load rebate %}
+{% block title %}{{ item }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="pop-kicker"><a href="{% url 'master:rates' %}#rate-card">Rate card</a></div>
+    <h1>{{ item.group }} · {{ item.fund.short_name|default:item.fund.code }}</h1>
+    <p class="sub">{{ item.fund.name }} ({{ item.fund.code }}). The rebate agreement for this group and fund: its rates, and the master lines it covers.</p>
+    <div class="pop-chips">
+      <span class="chip">Now: {% if now %}{{ now }} bps{% else %}no rate{% endif %}</span>
+      {% for name, r in now_exc %}<span class="chip exc-chip">{{ name }}: {{ r|default:"–" }} bps</span>{% endfor %}
+      <span class="chip">{{ counts.Active }} active line{{ counts.Active|pluralize }}</span>
+    </div>
+  </div>
+  <div class="row-actions">
+    <a class="btn ghost" href="{{ add_url }}">+ Add lines</a>
+    <a class="btn" href="{{ change_url }}">Change this rate</a>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2>Rates</h2></div>
+  <p class="sub">Every rate for {{ item.group }} on {{ item.fund.short_name|default:item.fund.code }}, newest first. A platform's own rate beats the all-platforms rate.</p>
+  <table>
+    <thead><tr><th>From</th><th>Platform</th><th class="num">Rate (bps)</th><th>Change</th><th>Reference / note</th><th>Agreement</th></tr></thead>
+    <tbody>{% for r in rates %}
+      <tr{% if r.future %} class="future" title="Not in force yet"{% endif %}>
+        <td>{{ r.e.effective_from|date:"d/m/Y" }}</td><td>{{ r.e.platform|default:"All platforms" }}</td>
+        <td class="num"><b>{{ r.e.rate|bps }}</b></td>
+        <td>{% if r.move == "first rate" %}<span class="muted">First rate</span>{% else %}<span class="pill {% if r.move == 'up' %}ok{% elif r.move == 'down' %}warn{% else %}muted{% endif %}">{{ r.before|bps }} → {{ r.e.rate|bps }}</span>{% endif %}</td>
+        <td>{{ r.e.reference }}{% if r.e.note %}<div class="meta">{{ r.e.note }}</div>{% endif %}</td>
+        <td>{% if r.rc.agreement_file %}<a href="{{ r.rc.agreement_file.url }}" target="_blank" rel="noopener">&#128206; {{ r.rc.agreement_name|truncatechars:36 }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+      </tr>{% empty %}<tr><td colspan="6" class="muted">No rates.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% if pending %}
+  <h3 class="sub-title">Changes in progress</h3>
+  <table>
+    <thead><tr><th>From</th><th>Platform</th><th class="num">New rate (bps)</th><th>Status</th><th>Notes</th></tr></thead>
+    <tbody>{% for rc in pending %}
+      <tr><td>{{ rc.effective_from|date:"d/m/Y" }}</td><td>{{ rc.platform|default:"All platforms" }}</td><td class="num"><b>{{ rc.new_rate|bps }}</b></td>
+        <td><span class="pill info">{{ rc.get_status_display }}</span></td><td>{{ rc.notes }}</td></tr>{% endfor %}
+    </tbody>
+  </table>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h2>Lines covered</h2>
+    <span class="muted">{{ counts.Active }} active{% if counts|index:"Not started" %} · {{ counts|index:"Not started" }} not started{% endif %}{% if counts.Removed %} · {{ counts.Removed }} removed{% endif %}{% if counts.Planned %} · {{ counts.Planned }} planned{% endif %}</span>
+    <a class="btn ghost small head-link" href="{{ lines_url }}">Open in Master data</a>
+  </div>
+  {% for p in platforms %}
+  <details class="sub-details" {% if p.live %}open{% endif %}>
+    <summary>{{ p.platform.name }} <span class="muted">· {{ p.rows|length }} line{{ p.rows|length|pluralize }}{% if p.live != p.rows|length %}, {{ p.live }} active{% endif %}</span></summary>
+    <div class="scroll"><table>
+      <thead><tr><th>Row ID</th><th>Portfolio / client</th><th>Code</th><th>Start</th><th>End</th><th>Status</th><th class="num">Rate today (bps)</th></tr></thead>
+      <tbody>{% for r in p.rows %}
+        <tr class="st-row-{{ r.status|slugify }}">
+          <td><a href="{% url 'master:lines' %}?search={{ r.line.row_id|urlencode }}&amp;status=#line-{{ r.line.row_id|urlencode }}">{{ r.line.row_id }}</a></td>
+          <td>{{ r.line.managed_portfolio|default:r.line.dealer_group|default:"–" }}{% if r.line.direct_client %}<div class="meta">Direct: {{ r.line.direct_client }}</div>{% endif %}</td>
+          <td class="muted">{{ r.line.portfolio_code|default:"–" }}</td>
+          <td>{{ r.line.start_date|date:"d/m/Y"|default:"–" }}</td><td>{{ r.line.end_date|date:"d/m/Y"|default:"–" }}</td>
+          <td>{{ r.status }}</td><td class="num">{{ r.applied_rate|bps|default:"–" }}</td>
+        </tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+  {% empty %}<p class="muted">No lines yet. <a href="{{ add_url }}">Add lines</a> for this rate.</p>{% endfor %}
+
+  {% if open_lines %}
+  <details class="sub-details">
+    <summary>End all lines</summary>
+    <p class="sub">When the agreement ends: gives every line with no end date ({{ open_lines }}) the same end date. Each line's History records why.</p>
+    <form method="post" class="form-grid end-lines" onsubmit="return confirm('End {{ open_lines }} line{{ open_lines|pluralize }} of {{ item|escapejs }} on this date?')">
+      {% csrf_token %}<input type="hidden" name="action" value="end_lines">
+      <label>End date <input type="date" name="end_date" required></label>
+      <label>Reason <input type="text" name="reason" required placeholder="e.g. agreement ended"></label>
+      <div class="wide"><button class="btn danger-ghost">End {{ open_lines }} line{{ open_lines|pluralize }}</button></div>
+    </form>
+  </details>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2>On the Tracker</h2></div>
+  {% if quarters %}
+  <table>
+    <thead><tr><th>Quarter</th><th>Platform</th><th>Status</th><th class="num">Amount ($)</th></tr></thead>
+    <tbody>{% for q in quarters %}{% for t in q.rows %}
+      <tr><td>{% if forloop.first %}<a href="{% url 'master:quarter' %}?year={{ q.year }}&amp;q={{ q.q }}&amp;fund={{ item.fund_id }}&amp;group={{ item.group_id }}"><b>{{ q.year }} Q{{ q.q }}</b></a>{% endif %}</td>
+        <td>{{ t.platform.name }}</td><td>{{ statuses|index:t.status }}</td><td class="num">{{ t.amount|money|default:"–" }}</td></tr>
+      {% endfor %}
+      {% if q.rows|length > 1 %}<tr class="subtotal"><td></td><td colspan="2" class="muted">{{ q.year }} Q{{ q.q }} total</td><td class="num"><b>{{ q.total|money }}</b></td></tr>{% endif %}
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">Nothing tracked yet for this rate.</p>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2>Note</h2></div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="note">
+    <textarea name="note" rows="3" class="note-box" placeholder="Anything about this agreement">{{ item.note }}</textarea>
+    <div class="form-actions"><button class="btn ghost">Save note</button></div>
+  </form>
+</div>
+{% endblock %}

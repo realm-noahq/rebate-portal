@@ -24,7 +24,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 
 * Lists have an **Add** button. Click a row's name to open it, or right-click a row for **Edit**, **View history**
   and **Delete** (you'll be asked to confirm). Tick several rows and right-click one of them to delete them together.
-* Every edit screen has a **← Back** button. If you opened it from Master data, Rates or Overview, Back and
+* Every edit screen has a **← Back** button. If you opened it from Master data, Rates or Home, Back and
   Save take you back to that page. Otherwise they take you to the list.
 * For rebate lines, prefer setting an **End Date** over deleting, so the history and overrides are kept.
 
@@ -32,9 +32,10 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 
 | Page | What it does |
 |---|---|
-| Overview | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
+| Home | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
 | Master data | Every rebate line, with status and rates worked out for any date. Filter, search, download to Excel. **Add lines** opens a row to fill in; **+ Add row** adds another, or paste rows from Excel (Fund to Note) and rows are added to fit. Row IDs are given in order on save. |
-| Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), or to remove an entry made by mistake. |
+| Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), to remove an entry made by mistake, or **Open rate card**. |
+| Rate card page | One per rebate group × fund – the agreement. Its rates (with platform exceptions and agreement documents), changes in progress, every line it covers by platform, what the Tracker has for it each quarter, and a note. **+ Add lines** and **Change this rate** start from here; **End all lines** gives every open line the same end date when an agreement ends. Open it from the rate pop-up on the Rates tab, or a line's group on Master data. |
 | Data checks | Live lines with something missing, duplicate rates, lines with no start date, portfolio codes missing from the Hub24/Netwealth code tables, and rates with no lines. |
 | Tracker | The quarter's work list (was "Quarter set-up"): one row per platform × fund × rebate group live in the quarter, with the quarter-end rate. Set each row's **status** (Not yet start → In progress → Pending eye check → Complete) and type its rebate **amount** straight into the Amount column (Enter saves and moves down). The last column, **Notes**, shows ⚑ for a row worth checking and ✎ for one with progress or a note (hover the heading for what they mean). Click a row for its master lines (and how many), the rate in the quarter, anything worth checking, a dated **progress** log and a **note**. Click a platform to open its Master data. Filter by platform, fund, group, status or search, as on Master data; the status boxes count the rows and filter by status, and **Total amount** adds up the Amount column for the rows shown. **Download Excel** gives the tracker's Dashboard columns with status, amount and notes. Status, amount and notes are kept per quarter, with history. |
 | Reference data | (was "Edit data") Rebate groups, platforms, funds, code mappings and direct clients, each on its own card with a count, **Open** and **Add**, plus your recent actions. Lines are added from Master data; rates are managed on the Rates tab. Every change is recorded (History button on each record). |
@@ -45,7 +46,13 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
   Leave Platform blank for all platforms. A platform-specific entry beats an all-platforms entry.
 * **One-off rate for a single line:** add an override on the line. To end it, add another override with the rate left blank.
 * **Remove a line:** set its End Date. Don't delete it.
-* **New line:** Master data → **Add lines**. The Row ID is given by the system when it's saved.
+* **New line:** Master data → **Add lines**. The Row ID is given by the system when it's saved. Every line belongs to
+  a rate card (its rebate group × fund), so the group and fund need a rate first – add it with + Rate card change →
+  New rebate. A line with no agreement yet (e.g. a launch being set up) is ticked **Planned**: it has the status
+  Planned and is left out of rates, checks and the Tracker until it's unticked; when the group × fund gets its first
+  rate, the line is linked to it.
+* **Rate card = agreement:** one rate card per rebate group × fund. The line's fund and group always match its rate
+  card. The last rate of a rate card can't be removed while lines use it.
 * **Rate change register:** log each agreed change and add a row per platform (notified → confirmed → seen in data),
   so you can see which platforms still need chasing.
 

@@ -81,11 +81,6 @@ input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--field-l
 .btn:hover { text-decoration: none; opacity: .92; }
 .btn.ghost { background: var(--field); color: var(--navy); }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; align-items: center; }
-.matrix td { text-align: center; }
-.matrix td:first-child, .matrix th:first-child { text-align: left; }
-.matrix .rate { font-weight: 600; font-size: 15px; }
-.matrix .exc { font-size: 12px; color: var(--warn); }
-.matrix .meta { font-size: 11px; color: var(--muted); }
 section.check h2 { display: flex; gap: 8px; align-items: center; }
 .empty { color: var(--ok); }
 .note { font-size: 12px; color: var(--warn); }
@@ -335,11 +330,18 @@ dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100v
 .grid-actions { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .grid-actions .spacer { flex: 1; }
 
-/* Rate card on the Rates tab: click a rate for its history */
-.matrix button.card-cell { border: 1px solid transparent; background: none; font: inherit; font-weight: 600; font-size: 15px;
+/* Rate card on the Rates tab: one row per agreement; click a rate for its history */
+.card-table { width: 100%; }
+.card-table button.card-cell { border: 1px solid transparent; background: none; font: inherit; font-weight: 600; font-size: 15px;
   color: var(--accent); padding: 1px 8px; border-radius: 6px; cursor: pointer; }
-.matrix button.card-cell:hover { border-color: var(--accent); background: var(--navy-soft); }
-.matrix .no-lines { color: var(--warn); }
+.card-table button.card-cell:hover { border-color: var(--accent); background: var(--navy-soft); }
+.card-table .no-lines { color: var(--warn); }
+.card-table tr.group-start td { border-top: 2px solid var(--line); }
+.card-table tr:not(.group-start) .grp-name { visibility: hidden; }   /* the group's name on its first row only */
+.card-table .meta { font-size: 11px; color: var(--muted); }
+.card-table a.pill { text-decoration: none; }
+.card-filter { margin: 8px 0; }
+.card-filter input { width: min(320px, 100%); }
 #card-dialog { width: min(760px, 94vw); }
 .card-history { width: 100%; margin-top: 12px; }
 .card-history tr.future td { color: var(--muted); font-style: italic; }
@@ -402,3 +404,15 @@ dialog.modal.rc-modal { width: min(1060px, calc(100vw - 32px)); }
 .impact-warn label.check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
 .impact-warn label.check input { width: auto; }
 .form-grid[hidden], .form-grid label[hidden] { display: none; }
+.grid-entry .col-planned { text-align: center; min-width: 64px; } .grid-entry .col-planned input { width: auto; }
+
+/* Rate card item page */
+.panel-head .head-link { margin-left: auto; }
+tr.future td { color: var(--muted); font-style: italic; }
+tr.subtotal td { border-top: 1px solid var(--line); background: var(--head-bg); }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.note-box { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--field-line);
+  border-radius: 6px; background: var(--field); color: var(--text); resize: vertical; }
+.end-lines { max-width: 560px; margin-top: 8px; }
+.end-lines input { font: inherit; padding: 4px 6px; }
+.exc-chip { background: var(--warn-bg); color: var(--warn); }

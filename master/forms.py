@@ -224,6 +224,10 @@ class CompletedChangeForm(forms.Form):
                                                "change. To undo the change, move it back to in progress.")
             data.update(new_rate=new_rate, old_rate=before)
             dates.append(eff)
+        elif action == self.REVERT and e.pk:
+            problem = e.removal_problem()
+            if problem:
+                raise forms.ValidationError(f"It can't be moved back. {problem}")
         if action and not self.errors:
             self.impact = tracker_impact(e, dates)
             if self.impact and not data.get("confirm_tracker"):
@@ -327,7 +331,7 @@ class LineRowForm(forms.ModelForm):
     class Meta:
         model = RebateLine
         fields = ["fund", "platform", "group", "dealer_group", "managed_account_series", "managed_portfolio",
-                  "portfolio_code", "registered_scheme", "start_date", "end_date", "note"]
+                  "portfolio_code", "registered_scheme", "start_date", "end_date", "note", "planned"]
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "end_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),

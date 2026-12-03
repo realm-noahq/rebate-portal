@@ -18,9 +18,9 @@ from openpyxl.utils import get_column_letter
 
 from .forms import (AdhocChangeForm, CompletedChangeForm, LineRowFormSet, RateChangeForm, rate_change_rows,
                     tracker_impact)
-from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardEntry, RateChange, RateOverride,
+from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardItem, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
-from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
+from .rates import ACTIVE, NOT_STARTED, PLANNED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
 from .templatetags.rebate import money
 
 
@@ -78,12 +78,12 @@ def _evaluate(as_at):
 
 def _platform_summary(results, funds):
     """Line counts per platform, plus active lines per fund."""
-    rows = {p.id: {"platform": p, "total": 0, "active": 0, "removed": 0, "not_started": 0, "overrides": 0,
+    rows = {p.id: {"platform": p, "total": 0, "active": 0, "removed": 0, "not_started": 0, "planned": 0, "overrides": 0,
                    "attention": 0, "by_fund": Counter()} for p in Platform.objects.all()}
     for r in results:
         row = rows[r.line.platform_id]
         row["total"] += 1
-        row[{ACTIVE: "active", REMOVED: "removed", NOT_STARTED: "not_started"}[r.status]] += 1
+        row[{ACTIVE: "active", REMOVED: "removed", NOT_STARTED: "not_started", PLANNED: "planned"}[r.status]] += 1
         row["overrides"] += r.source == "Override"
         row["attention"] += r.check != "OK"
         if r.status == ACTIVE:
@@ -91,7 +91,8 @@ def _platform_summary(results, funds):
     rows = list(rows.values())
     for row in rows:
         row["fund_counts"] = [row["by_fund"][f.id] for f in funds]
-    totals = {k: sum(r[k] for r in rows) for k in ("total", "active", "removed", "not_started", "overrides", "attention")}
+    totals = {k: sum(r[k] for r in rows) for k in ("total", "active", "removed", "not_started", "planned", "overrides",
+                                             "attention")}
     totals["fund_counts"] = [sum(r["by_fund"][f.id] for r in rows) for f in funds]
     return rows, totals
 
@@ -128,7 +129,7 @@ def overview(request):
 
     # Headline figures for the chosen quarter
     q_start, q_end = quarter_bounds(period["year"], period["q"])
-    new_lines = sum(1 for l in all_lines if l.start_date and q_start <= l.start_date <= q_end)
+    new_lines = sum(1 for l in all_lines if not l.planned and l.start_date and q_start <= l.start_date <= q_end)
     increases = decreases = 0
     for e in RateCardEntry.objects.filter(effective_from__range=(q_start, q_end)):
         old = book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1))
@@ -194,7 +195,7 @@ def lines(request):
     return render(request, "master/lines.html", {
         "filtered": filtered,
         **period, "results": results, "f": f, "platforms": Platform.objects.all(), "funds": Fund.objects.all(),
-        "groups": RebateGroup.objects.all(), "statuses": [ACTIVE, REMOVED, NOT_STARTED],
+        "groups": RebateGroup.objects.all(), "statuses": [ACTIVE, REMOVED, NOT_STARTED, PLANNED],
         "querystring": request.GET.urlencode(),
     })
 
@@ -303,6 +304,10 @@ def rates(request):
     if request.method == "POST" and request.POST.get("form_kind") == "card":
         # take a wrong entry off the rate card (e.g. a rate set up for a group that has no lines); history keeps it
         e = get_object_or_404(RateCardEntry, pk=request.POST.get("entry_id"))
+        problem = e.removal_problem()
+        if problem:
+            messages.error(request, f"Not removed. {problem}")
+            return redirect(rates_url + "#rate-card")
         label = (f"{e.group} {e.fund.short_name or e.fund.code}{f' on {e.platform.name}' if e.platform else ''} "
                  f"{bps(e.rate) if e.rate is not None else '–'} bps from {e.effective_from:%d/%m/%Y}")
         e._change_reason = "Removed from the rate card on the Rates tab"
@@ -381,15 +386,10 @@ def rates(request):
     platforms = {p.id: p for p in Platform.objects.all()}
 
     entries = list(RateCardEntry.objects.select_related("fund", "group", "platform").order_by("effective_from"))
-    keys = defaultdict(set)  # group -> {(fund_id, platform_id)}
-    hist = Counter()
-    for e in entries:
-        keys[e.group].add((e.fund_id, e.platform_id))
-        hist[(e.group_id, e.fund_id)] += 1
-    active_lines = Counter()
+    line_counts = defaultdict(Counter)   # (group, fund) -> {status: lines}
     for r in results:
-        if r.status == ACTIVE and r.line.group_id:
-            active_lines[(r.line.group_id, r.line.fund_id)] += 1
+        if r.line.group_id:
+            line_counts[(r.line.group_id, r.line.fund_id)][r.status] += 1
 
     # every rate for a group × fund, newest first, for the pop-up on the rate card
     card_history = defaultdict(list)
@@ -400,23 +400,6 @@ def rates(request):
             "rate": bps(e.rate) if e.rate is not None else "–", "reference": e.reference, "note": e.note,
             "future": bool(e.effective_from and e.effective_from > as_at)})
 
-    group_rows = []
-    for g in sorted(keys, key=lambda g: g.name.lower()):
-        cells = []
-        for fund in funds:
-            if not any(k[0] == fund.id for k in keys[g]):
-                cells.append(None)
-                continue
-            base = book.card_rate(fund.id, None, g.id, as_at)
-            exceptions = []
-            for (fid, pid) in sorted(k for k in keys[g] if k[0] == fund.id and k[1] is not None):
-                v = book.card_rate(fund.id, pid, g.id, as_at)
-                if v is not None:
-                    exceptions.append((platforms[pid].name, bps(v)))
-            cells.append({"rate": bps(base) if base is not None else "", "exceptions": exceptions,
-                          "history": hist[(g.id, fund.id)], "lines": active_lines[(g.id, fund.id)],
-                          "fund": fund, "group": g})
-        group_rows.append({"group": g, "cells": cells, "lines": sum(c["lines"] for c in cells if c)})
 
     # Rate changes – one list of both kinds:
     #   rate card changes still in progress first, then loaded rate card entries and ad hoc changes (one quarter
@@ -452,6 +435,37 @@ def rates(request):
         r["move"] = _rate_move(r["old"], r["new"])
     n_card = sum(r["type"] == "card" for r in change_rows)
 
+    # the rate card: one row per agreement (rebate group × fund), grouped by rebate group
+    fund_order = {f.id: n for n, f in enumerate(funds)}
+    by_item = defaultdict(list)
+    for e in entries:
+        by_item[(e.group_id, e.fund_id)].append(e)
+    pending_by = Counter((rc.group_id, rc.fund_id) for rc in pending)
+    card_rows = []
+    for item in sorted(RateCardItem.objects.select_related("fund", "group"),
+                       key=lambda i: (i.group.name.lower(), fund_order.get(i.fund_id, 0))):
+        key = (item.group_id, item.fund_id)
+        mine = by_item[key]
+        base = [e for e in mine if e.platform_id is None]
+        current = [e for e in base if e.effective_from <= as_at]
+        upcoming = [e for e in base if e.effective_from > as_at]
+        exceptions = []
+        for pid in sorted({e.platform_id for e in mine if e.platform_id}, key=lambda p: platforms[p].name):
+            v = book.card_rate(item.fund_id, pid, item.group_id, as_at)
+            if v is not None:
+                exceptions.append((platforms[pid].name, bps(v)))
+        n = line_counts[key]
+        rate = book.card_rate(item.fund_id, None, item.group_id, as_at)
+        card_rows.append({
+            "item": item, "group": item.group, "fund": item.fund, "key": f"{item.group_id}-{item.fund_id}",
+            "rate": bps(rate) if rate is not None else "", "since": current[-1].effective_from if current else None,
+            "next": upcoming[0] if upcoming else None, "exceptions": exceptions,
+            "lines": n[ACTIVE], "not_started": n[NOT_STARTED], "all_lines": sum(n.values()),
+            "pending": pending_by[key], "url": reverse("master:rate_card_item", args=[item.pk])})
+    for r in card_rows:   # agreements whose lines have all ended are hidden (kept for their history)
+        r["idle"] = r["all_lines"] > 0 and not (r["lines"] or r["not_started"])
+    for prev, r in zip([None] + card_rows, card_rows):
+        r["first_of_group"] = prev is None or prev["group"] != r["group"]
     overrides = (RateOverride.objects.filter(adhoc__isnull=True)
                  .select_related("line", "line__platform", "line__fund").order_by("-effective_from"))
     return render(request, "master/rates.html", {
@@ -459,14 +473,14 @@ def rates(request):
         "n_card": n_card, "n_adhoc": len(change_rows) - n_card,
         "adhoc_selected": [int(x) for x in request.POST.getlist("lines") if x.isdigit()] if adhoc_open else [],
         **period, "funds": funds, "platform_rows": platform_rows, "platform_totals": platform_totals,
-        "group_rows": group_rows, "change_rows": change_rows, "overrides": overrides,
+        "card_rows": card_rows, "change_rows": change_rows, "overrides": overrides,
         "card_history": dict(card_history),
-        "n_live_groups": sum(1 for r in group_rows if r["lines"]),
-        "n_idle_groups": sum(1 for r in group_rows if not r["lines"]),
-        "card_names": {f"{c['group'].pk}-{c['fund'].pk}": {"group": c["group"].name, "fund": str(c["fund"]),
-                                                          "group_id": c["group"].pk, "fund_id": c["fund"].pk,
-                                                          "rate": c["rate"], "lines": c["lines"]}
-                       for row in group_rows for c in row["cells"] if c},
+        "n_live_cards": sum(1 for r in card_rows if r["lines"]),
+        "n_idle_cards": sum(1 for r in card_rows if r["idle"]),
+        "card_names": {r["key"]: {"group": r["group"].name, "fund": str(r["fund"]),
+                                  "group_id": r["group"].pk, "fund_id": r["fund"].pk,
+                                  "rate": r["rate"], "lines": r["lines"], "url": r["url"]}
+                       for r in card_rows},
         "rc_rows": rc_rows, "form": rc_rows[0], "dialog_open": dialog_open, "editing": editing,
         "rc_failed": len(rc_rows) > 1 and any(f.is_bound and f.errors for f in rc_rows),
         "rc_options": _rate_change_options(),
@@ -600,7 +614,7 @@ def add_mappings_for(lines):
         m = CodeMapping(platform=line.platform, code=code, group=line.group,
                         line=line if (code == line.portfolio_code and same_code == 1) else None,
                         description=_label(line)[:255], note=f"Added from data checks (line {line.row_id})")
-        m._change_reason = "Added from Overview data checks"
+        m._change_reason = "Added from Home data checks"
         m.save()
         added.append(f"{line.platform.name} {code} → {line.group}")
     return added, skipped
@@ -688,7 +702,7 @@ def _check_sections(results, all_lines, period):
                  + "&" + back),
                 ("Show rates", card_link(e.group_id, e.fund_id))] for e in unused])
 
-    no_start = [l for l in all_lines if not l.start_date]
+    no_start = [l for l in all_lines if not l.start_date and not l.planned]
     add("Lines with no start date", "For information: a line with no start date counts as active from the beginning.",
         ["Row ID", "Platform", "Fund", "Group", "Portfolio / client"],
         [[l.row_id, l.platform.name, l.fund.code, l.group or "–", _label(l)] for l in no_start], "info",

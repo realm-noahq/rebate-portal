@@ -13,7 +13,7 @@
     <a class="brand" href="{% url 'master:overview' %}">Rebate Portal</a>
     <nav>
       {% with n=request.resolver_match.url_name %}
-      <a href="{% url 'master:overview' %}" class="{% if n == 'overview' %}on{% endif %}">Overview</a>
+      <a href="{% url 'master:overview' %}" class="{% if n == 'overview' %}on{% endif %}">Home</a>
       <a href="{% url 'master:lines' %}" class="{% if n == 'lines' %}on{% endif %}">Master data</a>
       <a href="{% url 'master:rates' %}" class="{% if n == 'rates' %}on{% endif %}">Rates</a>
       <a href="{% url 'master:quarter' %}" class="{% if n == 'quarter' %}on{% endif %}">Tracker</a>

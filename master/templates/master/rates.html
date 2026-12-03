@@ -96,32 +96,37 @@
 </script>
 
 <details class="panel" id="rate-card">
-  <summary><span class="check-title">Rate card</span> <span class="pill muted">{{ n_live_groups }} group{{ n_live_groups|pluralize }} with active lines</span></summary>
-  <p class="sub">The rule for every line's rate: <b>one rate per rebate group and fund</b>, in bps, as at {{ as_at|date:"j M Y" }}.
-    Orange = a different rate agreed for one platform. Click a rate for its history, or to change it.
+  <summary><span class="check-title">Rate card</span> <span class="pill muted">{{ n_live_cards }} agreement{{ n_live_cards|pluralize }} with active lines</span></summary>
+  <p class="sub">Each row is a rebate agreement: <b>one rate per rebate group and fund</b>, in bps, as at {{ as_at|date:"j M Y" }}, and the lines it covers.
+    Orange = a different rate agreed for one platform. Click a rate for its history, or <b>Open</b> for the agreement's page.
     Changes go through <b>+ Rate card change</b>; one-quarter exceptions are <b>Ad hoc</b> changes.
-    {% if n_idle_groups %}Groups with no active lines (ended) are hidden –
-    <button type="button" class="link-btn" id="toggle-idle" data-n="{{ n_idle_groups }}">show {{ n_idle_groups }}</button>.{% endif %}</p>
+    {% if n_idle_cards %}Agreements whose lines have all ended are hidden –
+    <button type="button" class="link-btn" id="toggle-idle" data-n="{{ n_idle_cards }}">show {{ n_idle_cards }}</button>.{% endif %}</p>
   <p class="sub"><a class="btn ghost small" href="{% url 'master:rate_card_download' %}"
      title="Every rate card entry, with its effective date, in the tracker workbook's Rate_Card columns">Download rate card for the tracker (Excel)</a>
     <span class="hint">Fund Code, Fund Name, Platform, Rebate Group, Effective From, Rate – the same columns as the tracker workbook's Rate_Card tab, so it can be pasted straight in.</span></p>
-  <div class="scroll">
-  <table class="matrix">
-    <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}<th class="num">Active lines</th></tr></thead>
+  <div class="card-filter"><input type="search" id="card-filter" placeholder="Filter by group or fund" aria-label="Filter the rate card"></div>
+  <div class="scroll-x">
+  <table class="card-table" id="card-table">
+    <thead><tr>
+      <th>Rebate group</th><th>Fund</th><th class="num">Rate now (bps)</th><th>Since</th><th>Platform exceptions</th>
+      <th class="num">Active lines</th><th>Next / in progress</th><th></th></tr></thead>
     <tbody>
-    {% for row in group_rows %}
-      <tr{% if not row.lines %} class="idle-group" hidden{% endif %}>
-        <td><a href="{% url 'admin:master_rebategroup_change' row.group.pk %}?next={{ request.get_full_path|urlencode }}">{{ row.group }}</a></td>
-        {% for c in row.cells %}
-          <td>{% if c %}
-            <button type="button" class="rate card-cell" data-card="{{ c.group.pk }}-{{ c.fund.pk }}" title="History and changes">{{ c.rate|default:"–" }}</button>
-            {% for p, r in c.exceptions %}<div class="exc">{{ p }}: {{ r }}</div>{% endfor %}
-            <div class="meta">{% if c.lines %}{{ c.lines }} line{{ c.lines|pluralize }}{% else %}<span class="no-lines">no lines</span>{% endif %}</div>
-          {% endif %}</td>
-        {% endfor %}
-        <td class="num">{{ row.lines }}</td>
+    {% for r in card_rows %}
+      <tr class="{% if r.first_of_group %}group-start{% endif %}{% if r.idle %} idle-card{% endif %}"{% if r.idle %} hidden{% endif %}
+          data-group="{{ r.group.pk }}" data-filter="{{ r.group.name|lower }} {{ r.fund.code|lower }} {{ r.fund.short_name|lower }} {{ r.fund.name|lower }}">
+        <td><b class="grp-name">{{ r.group }}</b></td>
+        <td>{{ r.fund.short_name|default:r.fund.code }} <span class="meta">{{ r.fund.code }}</span></td>
+        <td class="num"><button type="button" class="card-cell" data-card="{{ r.key }}" title="History and changes">{{ r.rate|default:"–" }}</button></td>
+        <td>{{ r.since|date:"d/m/Y"|default:"–" }}</td>
+        <td>{% for p, v in r.exceptions %}<span class="pill exc-chip">{{ p }}: {{ v|default:"–" }}</span> {% empty %}<span class="muted">–</span>{% endfor %}</td>
+        <td class="num">{% if r.lines %}{{ r.lines }}{% elif r.idle %}<span class="muted">ended</span>{% elif r.not_started %}<span class="muted">{{ r.not_started }} not started</span>{% else %}<span class="no-lines">no lines yet</span>{% endif %}</td>
+        <td>{% if r.next %}<span class="pill info" title="Agreed, not in force yet">{{ r.next.rate|bps }} from {{ r.next.effective_from|date:"d/m/Y" }}</span> {% endif %}{% if r.pending %}<a class="pill warn" href="#changes">{{ r.pending }} change{{ r.pending|pluralize }} in progress</a>{% endif %}{% if not r.next and not r.pending %}<span class="muted">–</span>{% endif %}</td>
+        <td class="num"><a class="btn ghost small" href="{{ r.url }}">Open</a></td>
       </tr>
+    {% empty %}<tr><td colspan="8" class="muted">No rates yet. Add one with + Rate card change → New rebate.</td></tr>
     {% endfor %}
+    <tr id="card-no-match" hidden><td colspan="8" class="muted">Nothing matches the filter.</td></tr>
     </tbody>
   </table>
   </div>
@@ -142,6 +147,7 @@
       <input type="hidden" name="form_kind" value="card"><input type="hidden" name="entry_id"></form>
     <div class="modal-foot">
       <span class="hint">Removing an entry is for mistakes only – to change a rate, add a rate card change.</span>
+      <a class="btn ghost" id="card-open" href="#">Open rate card</a>
       <button type="button" class="btn" id="card-change">Change this rate</button>
     </div>
   </div>
@@ -157,7 +163,7 @@
     <thead><tr>
       <th>Platform</th>
       {% for f in funds %}<th class="num" title="{{ f.name }}">{{ f.short_name|default:f.code }}</th>{% endfor %}
-      <th class="num sep">Active</th><th class="num">Removed</th><th class="num">Not started</th><th class="num">Total</th>
+      <th class="num sep">Active</th><th class="num">Removed</th><th class="num">Not started</th><th class="num" title="Planned lines: not live yet, no rate agreed">Planned</th><th class="num">Total</th>
       <th class="num">Overrides</th><th class="num">Attention</th></tr></thead>
     <tbody>
     {% for r in platform_rows %}
@@ -167,7 +173,7 @@
           <td class="num">{% if n %}<a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&fund={{ f.id }}&{{ period_qs }}">{{ n }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
         {% endwith %}{% endfor %}
         <td class="num sep"><b>{{ r.active }}</b></td><td class="num">{{ r.removed }}</td><td class="num">{{ r.not_started }}</td>
-        <td class="num">{{ r.total }}</td><td class="num">{{ r.overrides|default:"–" }}</td>
+        <td class="num">{{ r.planned|default:"–" }}</td><td class="num">{{ r.total }}</td><td class="num">{{ r.overrides|default:"–" }}</td>
         <td class="num">{% if r.attention %}<span class="pill err">{{ r.attention }}</span>{% else %}–{% endif %}</td>
       </tr>
     {% endfor %}
@@ -176,7 +182,7 @@
       <td><b>Total</b></td>
       {% for n in platform_totals.fund_counts %}<td class="num"><b>{{ n }}</b></td>{% endfor %}
       <td class="num sep"><b>{{ platform_totals.active }}</b></td><td class="num"><b>{{ platform_totals.removed }}</b></td>
-      <td class="num"><b>{{ platform_totals.not_started }}</b></td><td class="num"><b>{{ platform_totals.total }}</b></td>
+      <td class="num"><b>{{ platform_totals.not_started }}</b></td><td class="num"><b>{{ platform_totals.planned }}</b></td><td class="num"><b>{{ platform_totals.total }}</b></td>
       <td class="num"><b>{{ platform_totals.overrides }}</b></td><td class="num"><b>{{ platform_totals.attention }}</b></td>
     </tr></tfoot>
   </table>
@@ -659,6 +665,8 @@
     const cellBtn = document.querySelector('[data-card="' + key + '"]');
     if (cellBtn && cellBtn.closest('tr').hidden) toggleIdle(true);   // a link to an ended group shows it
     document.getElementById('card-title').textContent = n.group + ' · ' + n.fund;
+    const openLink = document.getElementById('card-open');
+    openLink.href = n.url || '#'; openLink.hidden = !n.url;
     document.getElementById('card-now').textContent = 'Now: ' + (n.rate === '' ? 'no rate' : n.rate + ' bps');
     document.getElementById('card-lines').textContent = n.lines ? n.lines + ' active line' + (n.lines > 1 ? 's' : '') : 'No active lines';
     document.getElementById('card-rows').innerHTML = (history[key] || []).map(e =>
@@ -668,11 +676,27 @@
     if (!dlg.open) dlg.showModal();
   }
   const idleBtn = document.getElementById('toggle-idle');
+  const filter = document.getElementById('card-filter');
+  let showIdle = false;
+  function applyRows() {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0, lastGroup = null;
+    document.querySelectorAll('#card-table tr[data-filter]').forEach(tr => {
+      const match = words.every(w => tr.dataset.filter.includes(w));
+      tr.hidden = !match || (tr.classList.contains('idle-card') && !showIdle);
+      // the group's name shows on its first visible row, so filtering or hiding ended rows never loses it
+      tr.classList.toggle('group-start', !tr.hidden && tr.dataset.group !== lastGroup);
+      if (!tr.hidden) { shown++; lastGroup = tr.dataset.group; }
+    });
+    document.getElementById('card-no-match').hidden = shown > 0 || !words.length;
+  }
   function toggleIdle(on) {
-    document.querySelectorAll('tr.idle-group').forEach(tr => tr.hidden = !on);
+    showIdle = on; applyRows();
     if (idleBtn) { idleBtn.dataset.on = on ? '1' : ''; idleBtn.textContent = on ? 'hide them' : 'show ' + idleBtn.dataset.n; }
   }
   if (idleBtn) idleBtn.addEventListener('click', () => toggleIdle(!idleBtn.dataset.on));
+  filter.addEventListener('input', applyRows);
+  applyRows();
   document.getElementById('rate-card').addEventListener('click', e => {
     const b = e.target.closest('[data-card]'); if (b) show(b.dataset.card);
   });
@@ -686,6 +710,9 @@
   document.getElementById('card-change').addEventListener('click', () => {
     dlg.close(); window.openRateChange(open.fund_id, open.group_id);
   });
+  // from a rate card page: #change-<fund>-<group> opens + Rate card change for it
+  const ch = location.hash.match(/^#change-(\d+)-(\d+)$/);
+  if (ch) { window.history.replaceState(null, '', location.pathname + location.search); window.openRateChange(ch[1], ch[2]); }
   // links from the Overview: #rate-card opens the panel, #rate-card-<group>-<fund> opens that rate too
   const m = location.hash.match(/^#rate-card(?:-(\d+-\d+))?$/);
   if (m) {

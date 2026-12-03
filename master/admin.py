@@ -69,10 +69,14 @@ class StatusFilter(admin.SimpleListFilter):
     parameter_name = "status"
 
     def lookups(self, request, model_admin):
-        return [("active", "Active"), ("removed", "Removed"), ("not_started", "Not started")]
+        return [("active", "Active"), ("removed", "Removed"), ("not_started", "Not started"), ("planned", "Planned")]
 
     def queryset(self, request, qs):
         t = date.today()
+        if self.value() == "planned":
+            return qs.filter(planned=True)
+        if self.value():
+            qs = qs.filter(planned=False)
         if self.value() == "active":
             return qs.filter(Q(end_date__isnull=True) | Q(end_date__gt=t)).filter(
                 Q(start_date__isnull=True) | Q(start_date__lte=t))
@@ -112,14 +116,23 @@ class RebateLineAdmin(ReachedFromTabsMixin, BaseAdmin):
     inlines = [CodeMappingInline]
     list_per_page = 100
     fieldsets = [
-        (None, {"fields": ["row_id_display", "fund", "platform", "group"]}),
+        (None, {"fields": ["row_id_display", "fund", "platform", "group", "rate_card_display", "planned"]}),
         ("Portfolio / client", {"fields": ["dealer_group", "managed_account_series", "managed_portfolio",
                                            "portfolio_code", "registered_scheme"]}),
         ("Dates", {"fields": ["start_date", "end_date"]}),
         ("Other", {"fields": ["note", "direct_client"]}),
     ]
 
-    readonly_fields = ["row_id_display"]
+    readonly_fields = ["row_id_display", "rate_card_display"]
+
+    @admin.display(description="Rate card")
+    def rate_card_display(self, obj):
+        # follows the fund and rebate group; the link opens the rate card with its rates and lines
+        if obj and obj.rate_card_id:
+            return format_html('<a href="{}">{}</a>', reverse("master:rate_card_item", args=[obj.rate_card_id]),
+                               obj.rate_card)
+        return format_html('<span class="assigned-hint">{}</span>', "set from the fund and rebate group when saved"
+                           if not (obj and obj.planned) else "none yet – planned")
 
     @admin.display(description="Row ID")
     def row_id_display(self, obj):

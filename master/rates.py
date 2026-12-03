@@ -1,6 +1,6 @@
 """Rate engine – the same rules as the v6 master workbook.
 
-Status          Removed if End Date <= as-at; Not started if Start Date > as-at; else Active.
+Status          Planned if the line is planned (no rate card yet); Removed if End Date <= as-at; Not started if Start Date > as-at; else Active.
 Lookup date     the earlier of End Date and the as-at date.
 Card rate       latest Rate Card entry (fund + group + platform) effective on/before the lookup date;
                 if there is none for that platform, the latest 'All platforms' entry.
@@ -17,7 +17,7 @@ from decimal import Decimal
 
 from .models import RateCardEntry, RateOverride, RebateLine
 
-ACTIVE, REMOVED, NOT_STARTED = "Active", "Removed", "Not started"
+ACTIVE, REMOVED, NOT_STARTED, PLANNED = "Active", "Removed", "Not started", "Planned"
 SRC_CARD, SRC_OVERRIDE, SRC_MISSING = "Rate Card", "Override", "Missing"
 
 
@@ -123,7 +123,9 @@ class RateBook:
 
     # -- full v6-style evaluation ----------------------------------------------
     def evaluate(self, line, as_at, duplicate_row_ids=frozenset()):
-        if line.end_date and line.end_date <= as_at:
+        if line.planned:           # not live yet: no rate agreed, so nothing to check
+            status = PLANNED
+        elif line.end_date and line.end_date <= as_at:
             status = REMOVED
         elif line.start_date and line.start_date > as_at:
             status = NOT_STARTED
@@ -135,7 +137,9 @@ class RateBook:
         applied = ov if ov is not None else card
         source = SRC_OVERRIDE if ov is not None else (SRC_CARD if card is not None else SRC_MISSING)
 
-        if not line.row_id:
+        if line.planned:
+            check = "OK"
+        elif not line.row_id:
             check = "Missing Row ID"
         elif line.row_id in duplicate_row_ids:
             check = "Duplicate Row ID"
@@ -154,7 +158,10 @@ class RateBook:
 
     # -- period helpers (for quarters with mid-period rate changes) ------------
     def segments(self, line, start, end):
-        """[(from, to, rate)] covering the part of [start, end] the line is live, split at rate changes."""
+        """[(from, to, rate)] covering the part of [start, end] the line is live, split at rate changes.
+        A planned line isn't live, so it has none."""
+        if line.planned:
+            return []
         live_from = max(start, line.start_date) if line.start_date else start
         live_to = min(end, line.end_date - timedelta(days=1)) if line.end_date else end
         if live_from > live_to:

@@ -101,7 +101,7 @@ def rate_change_rows(data, files, editing=None):
 
 
 def load_into_rate_card(rc):
-    """Add (or link) the rate card entry for a change that is Closed and loaded."""
+    """Add (or link) the rate card entry for a change that is Completed."""
     entry = RateCardEntry.objects.filter(fund=rc.fund, group=rc.group, platform=rc.platform,
                                          effective_from=rc.effective_from).first()
     if entry is None:
@@ -114,6 +114,154 @@ def load_into_rate_card(rc):
         rc.rate_card_entry = entry
         rc.save(update_fields=["rate_card_entry", "updated_at"])
     return entry
+
+
+def rate_before_entry(entry, eff):
+    """The rate in force the day before eff for the entry's fund, group and platform, leaving the entry itself out
+    (it may be moving to another date). A platform rate beats the all-platforms rate, as in master/rates.py."""
+    earlier = RateCardEntry.objects.filter(fund_id=entry.fund_id, group_id=entry.group_id, effective_from__lt=eff) \
+        .exclude(pk=entry.pk).order_by("-effective_from")
+    for plat in ((entry.platform_id, None) if entry.platform_id else (None,)):
+        e = earlier.filter(platform_id=plat).first()
+        if e:
+            return e.rate
+    return None
+
+
+def tracker_impact(entry, dates):
+    """Tracker rows with progress (a status, amount, note or progress entry) in the quarters a change to this rate
+    card entry would affect: from the earliest of the dates until the next rate for the same fund, group and platform.
+    Returns one line of text per quarter, oldest first."""
+    from django.db.models import Count
+    from .models import TrackerRow
+
+    start = min(dates)
+    later = RateCardEntry.objects.filter(fund_id=entry.fund_id, group_id=entry.group_id, platform_id=entry.platform_id,
+                                         effective_from__gt=max(dates)).exclude(pk=entry.pk) \
+        .order_by("effective_from").first()
+    end = later.effective_from if later else None
+    rows = TrackerRow.objects.filter(fund_id=entry.fund_id, group_id=entry.group_id).annotate(n_notes=Count("progress"))
+    if entry.platform_id:
+        rows = rows.filter(platform_id=entry.platform_id)
+    by_quarter = {}
+    for r in rows.select_related("platform"):
+        q_start, q_end = quarter_bounds(r.year, r.quarter)
+        if q_end < start or (end and q_start >= end):
+            continue
+        if r.status != TrackerRow.NOT_STARTED or r.amount is not None or r.note or r.n_notes:
+            by_quarter.setdefault((r.year, r.quarter), []).append(r)
+    out = []
+    for (y, q), rs in sorted(by_quarter.items()):
+        done = sum(r.status == TrackerRow.COMPLETE for r in rs)
+        amounts = sum(r.amount for r in rs if r.amount is not None)
+        out.append(f"{y} Q{q}: {len(rs)} Tracker row{'s' if len(rs) != 1 else ''} with progress"
+                   f"{f' ({done} complete)' if done else ''}"
+                   f"{f', ${amounts:,.2f} entered' if any(r.amount is not None for r in rs) else ''}"
+                   f" – {', '.join(sorted({r.platform.name for r in rs}))}")
+    return out
+
+
+class CompletedChangeForm(forms.Form):
+    """A completed rate card change (a rate card entry, with or without a record in the register):
+    * correct – fix a wrong rate or date; the register record and the rate card entry change together;
+    * revert  – move it back to in progress; the rate comes off the rate card until it is completed again.
+    Both need a reason, which goes into History, and a tick when Tracker quarters it affects already have progress."""
+
+    CORRECT, REVERT = "correct", "revert"
+    action = forms.ChoiceField(choices=[(CORRECT, "Correct this change"), (REVERT, "Move back to in progress")],
+                               widget=forms.RadioSelect, initial=CORRECT)
+    effective_from = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    new_rate_bps = forms.DecimalField(label="Rate (bps)", required=False, min_value=0, max_digits=9, decimal_places=4,
+                                      widget=forms.NumberInput(attrs={"step": "0.01", "data-rate-check": ""}))
+    agreement_file = forms.FileField(required=False, widget=forms.ClearableFileInput(
+        attrs={"accept": ".pdf,.doc,.docx,.msg,.eml,.xls,.xlsx,.png,.jpg,.jpeg"}))
+    notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}))
+    revert_status = forms.ChoiceField(label="Move back to", initial=RateChange.EXECUTED,
+                                      choices=[(RateChange.EXECUTED, "Agreement executed"),
+                                               (RateChange.PROPOSED, "Proposed")])
+    reason = forms.CharField(widget=forms.Textarea(attrs={"rows": 2, "placeholder": "e.g. Typed 3 bps instead of 4"}),
+                             error_messages={"required": "Say why – it goes into History."})
+    confirm_tracker = forms.BooleanField(required=False)
+
+    def __init__(self, *args, entry, **kwargs):
+        self.entry, self.impact = entry, []
+        self.change = entry.rate_changes.order_by("-pk").first() if entry.pk else None
+        initial = {"effective_from": entry.effective_from, "new_rate_bps": (entry.rate * BPS).normalize(),
+                   "notes": self.change.notes if self.change else entry.note}
+        super().__init__(*args, initial={**initial, **kwargs.pop("initial", {})}, **kwargs)
+
+    def clean_agreement_file(self):
+        f = self.cleaned_data.get("agreement_file")
+        if f and f.size > MAX_UPLOAD_MB * 1024 * 1024:
+            raise forms.ValidationError(f"The file is over {MAX_UPLOAD_MB} MB.")
+        return f
+
+    def clean(self):
+        data = super().clean()
+        e, action = self.entry, data.get("action")
+        dates = [e.effective_from]
+        if action == self.CORRECT:
+            eff, new_bps = data.get("effective_from"), data.get("new_rate_bps")
+            if not eff:
+                self.add_error("effective_from", "Enter the date.")
+            if new_bps is None:
+                self.add_error("new_rate_bps", "Enter the rate.")
+            if not eff or new_bps is None:
+                return data
+            new_rate = (new_bps / BPS).quantize(Decimal("0.0000001"))
+            notes = data.get("notes", "")
+            old_notes = self.change.notes if self.change else e.note
+            if (eff, new_rate, notes) == (e.effective_from, e.rate, old_notes) and not data.get("agreement_file"):
+                raise forms.ValidationError("Nothing has changed.")
+            clash = RateCardEntry.objects.filter(fund_id=e.fund_id, group_id=e.group_id, platform_id=e.platform_id,
+                                                 effective_from=eff).exclude(pk=e.pk).first()
+            if clash:
+                self.add_error("effective_from", f"The rate card already has {bps(clash.rate)} bps from this date for "
+                                                 f"{e.group} / {e.platform or 'all platforms'}.")
+            before = rate_before_entry(e, eff)
+            if before is not None and before == new_rate:
+                self.add_error("new_rate_bps", f"That is the rate before it ({bps(before)} bps), so it wouldn't be a "
+                                               "change. To undo the change, move it back to in progress.")
+            data.update(new_rate=new_rate, old_rate=before)
+            dates.append(eff)
+        if action and not self.errors:
+            self.impact = tracker_impact(e, dates)
+            if self.impact and not data.get("confirm_tracker"):
+                self.add_error("confirm_tracker", "Tracker quarters this affects already have progress. Check them, "
+                                                  "then tick to confirm.")
+        return data
+
+    def save(self):
+        """Returns the rate change record (created for an entry that had none when it is moved back)."""
+        from django.db import transaction
+
+        d, e, rc = self.cleaned_data, self.entry, self.change
+        reason = d["reason"].strip()
+        with transaction.atomic():
+            if d["action"] == self.CORRECT:
+                why = f"Corrected on the Rates tab: {reason}"
+                e.effective_from, e.rate, e.note = d["effective_from"], d["new_rate"], d["notes"]
+                e._change_reason = why
+                e.save()
+                if rc:
+                    rc.effective_from, rc.new_rate, rc.old_rate, rc.notes = (d["effective_from"], d["new_rate"],
+                                                                            d["old_rate"], d["notes"])
+                    if d.get("agreement_file"):
+                        rc.agreement_file = d["agreement_file"]
+                    rc._change_reason = why
+                    rc.save()
+                return rc
+            label = dict(RateChange.STATUS_CHOICES)[d["revert_status"]]
+            if rc is None:   # a completed rate from before the register: it gets a register record to carry on in
+                rc = RateChange(fund_id=e.fund_id, group_id=e.group_id, platform_id=e.platform_id,
+                                effective_from=e.effective_from, new_rate=e.rate,
+                                old_rate=rate_before_entry(e, e.effective_from), notes=e.note or e.reference)
+            rc.status, rc.rate_card_entry = d["revert_status"], None
+            rc._change_reason = f"Moved back to {label}: {reason}"
+            rc.save()
+            e._change_reason = f"Taken off the rate card – rate change #{rc.pk} moved back to {label}: {reason}"
+            e.delete()
+            return rc
 
 
 QUARTER_CHOICES = [(1, "Q1 (Jan)"), (2, "Q2 (Apr)"), (3, "Q3 (Jul)"), (4, "Q4 (Oct)")]

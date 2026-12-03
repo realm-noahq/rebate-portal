@@ -25,14 +25,15 @@
     </div>
   </div>
   <p class="sub"><b>Rate card</b> changes are permanent. Ones in progress are at the top – click one to update its status; when it is
-    <b>Closed and loaded</b> it is added to the rate card and used from its effective date. Starting rates (first rates with no change behind them) are on the Rate card below.
+    <b>Completed</b> it is added to the rate card and used from its effective date. Click a completed one to correct a
+    mistake in it or move it back to in progress. Starting rates (first rates with no change behind them) are on the Rate card below.
     <b>Ad hoc</b> changes give chosen lines a different rate for one quarter only – the rate card and the lines aren't changed.</p>
   <div class="scroll" style="max-height:520px">
   <table id="change-table">
     <thead><tr><th>Type</th><th>From</th><th>Fund</th><th>Group</th><th>Platform</th><th class="num">Old bps</th><th class="num">New bps</th>
       <th>Change</th><th>Status</th><th>Agreement / lines</th><th>Reference / reason</th><th></th></tr></thead>
     <tbody>{% for r in change_rows %}
-      <tr data-type="{{ r.type }}" class="{% if r.kind == 'pending' %}row-pending clickable" data-open-change="{{ r.change.pk }}" title="Click to update{% endif %}">
+      <tr data-type="{{ r.type }}" class="{% if r.kind == 'pending' %}row-pending clickable" data-open-change="{{ r.change.pk }}" title="Click to update{% elif r.kind == 'loaded' %}clickable" data-open-done="{{ r.entry.pk }}" title="Click to correct it or move it back to in progress{% endif %}">
         <td>{% if r.type == 'adhoc' %}<span class="pill muted">Ad hoc</span>{% else %}<span class="pill info">Rate card</span>{% endif %}</td>
         <td>{{ r.date|date:"d/m/Y" }}</td><td>{{ r.fund.short_name|default:r.fund.code }}</td><td>{{ r.group }}</td>
         <td>{{ r.platform|default:"All" }}</td>
@@ -232,7 +233,7 @@
       <span class="hint" id="rc-bps-hint">4 bps = 0.04% p.a.</span>
     </div>
     <div class="form-grid">
-      <label>Status {{ form.status }}{% for e in form.status.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint">Choosing <b>Closed and loaded</b> adds the new rates to the rate card when you save.</span></label>
+      <label>Status {{ form.status }}{% for e in form.status.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint">Choosing <b>Completed</b> adds the new rates to the rate card when you save.</span></label>
       <label>Agreement file
         <span id="rc-file-current" class="hint">{% if editing and editing.agreement_file %}Attached: {{ editing.agreement_name }} – choose a file to replace it{% endif %}</span>
         <input type="file" name="agreement_file" accept=".pdf,.doc,.docx,.msg,.eml,.xls,.xlsx,.png,.jpg,.jpeg">
@@ -423,6 +424,116 @@
   if (dlg.dataset.openOnLoad) {   // the form came back with an error: keep what was typed in every row
     setMode(anyNewRebate());
     narrowAll(); number(); window.checkRates(form); dlg.showModal();
+  }
+})();
+</script>
+{# ------------------------------------------------------------ Completed rate change: correct it / move it back #}
+{% with d=done_form %}
+<dialog id="done-dialog" class="modal rc-modal" {% if done_entry %}data-open-on-load="1"{% endif %}>
+  <form method="post" enctype="multipart/form-data" action="{{ request.get_full_path }}" id="done-form" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="form_kind" value="done">
+    <input type="hidden" name="entry_id" id="done-entry" value="{{ done_entry.pk|default:'' }}">
+    <div class="modal-head">
+      <h2>Completed rate change</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+    </div>
+    <p class="done-summary" id="done-summary"></p>
+    {% if d.non_field_errors %}<div class="form-error">{{ d.non_field_errors|join:" " }}</div>{% endif %}
+    <div class="rc-mode" role="radiogroup" aria-label="What to do">
+      <label class="rc-mode-opt"><input type="radio" name="action" value="correct" {% if d.action.value != 'revert' %}checked{% endif %}>
+        <span><b>Correct this change</b><span class="hint">Fix a wrong rate or date. The rate card is corrected with it.</span></span></label>
+      <label class="rc-mode-opt"><input type="radio" name="action" value="revert" {% if d.action.value == 'revert' %}checked{% endif %}>
+        <span><b>Move back to in progress</b><span class="hint">It isn't actually agreed yet. Its rate comes off the rate card until it's completed again.</span></span></label>
+    </div>
+    <div class="form-grid" data-for="correct">
+      <label>Effective from {{ d.effective_from }}{% for e in d.effective_from.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <label>Rate (bps) {{ d.new_rate_bps }}{% for e in d.new_rate_bps.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint" id="done-old"></span></label>
+      <label class="wide" id="done-file-box">Agreement file <span id="done-file" class="hint"></span>
+        <input type="file" name="agreement_file" accept=".pdf,.doc,.docx,.msg,.eml,.xls,.xlsx,.png,.jpg,.jpeg">
+        {% for e in d.agreement_file.errors %}<span class="field-error">{{ e }}</span>{% endfor %}</label>
+      <label class="wide">Notes {{ d.notes }}</label>
+    </div>
+    <div class="form-grid" data-for="revert">
+      <label>Move back to {{ d.revert_status }}<span class="hint">Then click it at the top of the list to change it, and complete it again when it's ready.</span></label>
+    </div>
+    <div class="form-grid">
+      <label class="wide"><span>Reason <span class="req">*</span></span> {{ d.reason }}{% for e in d.reason.errors %}<span class="field-error">{{ e }}</span>{% endfor %}<span class="hint">Kept in the History of the rate change and the rate card.</span></label>
+    </div>
+    <div class="impact-warn" id="done-impact" {% if not d.impact and not d.confirm_tracker.errors %}hidden{% endif %}>
+      <b>⚠ Tracker progress in the quarters this affects</b>
+      <ul id="done-impact-list">{% for line in d.impact %}<li>{{ line }}</li>{% endfor %}</ul>
+      <span class="hint">Their rates will change. Amounts already typed into the Tracker are not recalculated – check them after saving.</span>
+      <label class="check"><input type="checkbox" name="confirm_tracker" {% if d.confirm_tracker.value %}checked{% endif %}> I've checked – go ahead</label>
+      {% for e in d.confirm_tracker.errors %}<span class="field-error">{{ e }}</span>{% endfor %}
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn" id="done-save">Save correction</button>
+    </div>
+  </form>
+</dialog>
+{% endwith %}
+{{ rc_done|json_script:"rc-done" }}
+<script>
+(function () {
+  const dlg = document.getElementById('done-dialog');
+  const form = document.getElementById('done-form');
+  const info = JSON.parse(document.getElementById('rc-done').textContent);
+  const impactUrl = "{% url 'master:rate_change_impact' %}";
+  const el = n => form.elements[n];
+  const mode = () => form.querySelector('[name=action]:checked').value;
+  const box = document.getElementById('done-impact'), list = document.getElementById('done-impact-list');
+
+  function showGroups() {
+    const m = mode();
+    form.querySelectorAll('[data-for]').forEach(g => g.hidden = g.dataset.for !== m);
+    document.getElementById('done-save').textContent = m === 'correct' ? 'Save correction' : 'Move back to in progress';
+  }
+  // Tracker quarters with progress that this would change (the server checks again when saving)
+  let seq = 0;
+  async function impact() {
+    const q = new URLSearchParams({entry: el('entry_id').value});
+    if (mode() === 'correct' && el('effective_from').value) q.set('date', el('effective_from').value);
+    const mine = ++seq;
+    try {
+      const r = await (await fetch(impactUrl + '?' + q)).json();
+      if (mine !== seq) return;
+      list.innerHTML = '';
+      r.impact.forEach(t => { const li = document.createElement('li'); li.textContent = t; list.appendChild(li); });
+      box.hidden = !r.impact.length;
+    } catch (e) { /* the server still checks on save */ }
+  }
+  function fill(id) {
+    const c = info[id]; if (!c) return;
+    document.getElementById('done-summary').textContent = c.summary;
+    document.getElementById('done-old').textContent =
+      'Was ' + c.new_rate_bps + ' bps from ' + c.effective_from.split('-').reverse().join('/');
+    document.getElementById('done-file').textContent = c.file ? 'Attached: ' + c.file + ' – choose a file to replace it' : '';
+    document.getElementById('done-file-box').hidden = !c.in_register;
+  }
+  function open(id) {
+    const c = info[id]; if (!c) return;
+    form.reset();
+    form.querySelectorAll('.field-error, .form-error').forEach(e => e.remove());
+    el('entry_id').value = id;
+    el('effective_from').value = c.effective_from;
+    el('new_rate_bps').value = c.new_rate_bps;
+    el('notes').value = c.notes;
+    el('reason').value = '';
+    el('confirm_tracker').checked = false;
+    form.querySelector('[name=action][value=correct]').checked = true;
+    fill(id); showGroups(); impact(); window.checkRates(form);
+    dlg.showModal();
+    el('new_rate_bps').focus();
+  }
+  form.querySelectorAll('[name=action]').forEach(r => r.addEventListener('change', () => { showGroups(); impact(); }));
+  el('effective_from').addEventListener('change', impact);
+  document.querySelectorAll('[data-open-done]').forEach(tr => tr.addEventListener('click', () => open(tr.dataset.openDone)));
+  dlg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => dlg.close()));
+  if (dlg.dataset.openOnLoad) {   // came back with an error: keep what was typed
+    fill(el('entry_id').value); showGroups(); window.checkRates(form); dlg.showModal();
   }
 })();
 </script>

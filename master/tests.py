@@ -445,8 +445,8 @@ class RateChangePopupTests(TestCase):
 
     def test_rate_boxes_warn_about_percentages(self):
         page = self.client.get(reverse("master:rates"))
-        # both rate boxes (rate card change, ad hoc change) are checked by ratecheck.js; it only warns
-        self.assertContains(page, 'data-rate-check', count=2)
+        # every rate box (rate card change, correcting a completed one, ad hoc change) is checked by ratecheck.js
+        self.assertContains(page, 'data-rate-check', count=3)
         self.assertContains(page, "master/ratecheck.js")
         # an odd-looking rate still saves when the person confirms it
         self.assertEqual(self.post(new_rate_bps="0.03").status_code, 302)
@@ -528,6 +528,91 @@ class RateChangePopupTests(TestCase):
         self.assertContains(resp, "Nothing was saved")
         self.assertContains(resp, "That is the current rate")
         self.assertContains(resp, "Same fund, group, platform and date as row 1")
+
+    def done(self, entry, **data):
+        base = {"form_kind": "done", "entry_id": entry.pk, "action": "correct",
+                "effective_from": entry.effective_from.isoformat(), "new_rate_bps": "5", "notes": "",
+                "revert_status": "executed", "reason": "Typed the wrong rate"}
+        base.update(data)
+        return self.client.post(reverse("master:rates"), base)
+
+    def history_reason(self, obj):
+        return obj.history.first().history_change_reason
+
+    def test_correct_completed_change(self):
+        self.post(status="loaded")                       # 4 → 5 bps from 1 Oct 2026, on the rate card
+        rc = RateChange.objects.get()
+        entry = rc.rate_card_entry
+        # completed rows open the window
+        self.assertContains(self.client.get(reverse("master:rates")), f'data-open-done="{entry.pk}"')
+        resp = self.done(entry, effective_from="2026-11-01", new_rate_bps="6", notes="Fixed")
+        self.assertEqual(resp.status_code, 302)
+        entry.refresh_from_db(); rc.refresh_from_db()
+        self.assertEqual((entry.effective_from, entry.rate, entry.note), (date(2026, 11, 1), D("0.0006"), "Fixed"))
+        self.assertEqual((rc.effective_from, rc.new_rate, rc.old_rate, rc.notes, rc.status),
+                         (date(2026, 11, 1), D("0.0006"), D("0.0004"), "Fixed", "loaded"))
+        self.assertEqual(self.history_reason(entry), "Corrected on the Rates tab: Typed the wrong rate")
+        self.assertEqual(self.history_reason(rc), "Corrected on the Rates tab: Typed the wrong rate")
+        self.assertEqual(RateBook().evaluate(self.line, date(2026, 10, 15)).applied_rate, D("0.0004"))
+        self.assertEqual(RateBook().evaluate(self.line, date(2026, 11, 15)).applied_rate, D("0.0006"))
+
+    def test_correct_needs_a_reason_and_a_real_change(self):
+        self.post(status="loaded")
+        entry = RateChange.objects.get().rate_card_entry
+        resp = self.done(entry, new_rate_bps="6", reason="")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "goes into History")
+        resp = self.done(entry, new_rate_bps="5")        # same as it is
+        self.assertContains(resp, "Nothing has changed")
+        resp = self.done(entry, new_rate_bps="4")        # same as the rate before: that's undoing it, not correcting
+        self.assertContains(resp, "move it back to in progress")
+        entry.refresh_from_db()
+        self.assertEqual(entry.rate, D("0.0005"))
+
+    def test_move_completed_change_back_to_in_progress(self):
+        self.post(status="loaded")
+        rc = RateChange.objects.get()
+        entry = rc.rate_card_entry
+        resp = self.done(entry, action="revert", reason="Agreement not signed yet")
+        self.assertEqual(resp.status_code, 302)
+        rc.refresh_from_db()
+        self.assertEqual((rc.status, rc.rate_card_entry), ("executed", None))
+        self.assertFalse(RateCardEntry.objects.filter(pk=entry.pk).exists())
+        self.assertEqual(self.history_reason(rc), "Moved back to Agreement executed: Agreement not signed yet")
+        self.assertIn("Agreement not signed yet",
+                      RateCardEntry.history.filter(id=entry.pk).first().history_change_reason)
+        self.assertEqual(RateBook().evaluate(self.line, date(2026, 10, 15)).applied_rate, D("0.0004"))
+        # it is in progress again: it can be updated and completed again
+        self.post(change_id=rc.pk, status="loaded")
+        rc.refresh_from_db()
+        self.assertEqual(rc.rate_card_entry.rate, D("0.0005"))
+
+    def test_move_back_a_rate_from_before_the_register(self):
+        entry = RateCardEntry.objects.get(group=self.evi, platform=None, effective_from=date(2026, 8, 1))
+        self.done(entry, action="revert", revert_status="proposed", reason="Never agreed")
+        rc = RateChange.objects.get()
+        self.assertEqual((rc.status, rc.old_rate, rc.new_rate, rc.effective_from),
+                         ("proposed", D("0.0003"), D("0.0004"), date(2026, 8, 1)))
+        self.assertFalse(RateCardEntry.objects.filter(pk=entry.pk).exists())
+
+    def test_tracker_progress_needs_a_tick(self):
+        from .models import TrackerRow
+        self.post(status="loaded")
+        entry = RateChange.objects.get().rate_card_entry
+        TrackerRow.objects.create(year=2026, quarter=4, platform=self.hub, fund=self.stif, group=self.evi,
+                                  status="complete", amount=D("100"))
+        TrackerRow.objects.create(year=2026, quarter=2, platform=self.hub, fund=self.stif, group=self.evi,
+                                  status="complete")   # before the change: not affected
+        impact = self.client.get(reverse("master:rate_change_impact"), {"entry": entry.pk}).json()["impact"]
+        self.assertEqual(len(impact), 1)
+        self.assertIn("2026 Q4: 1 Tracker row with progress (1 complete), $100.00 entered", impact[0])
+        resp = self.done(entry, new_rate_bps="6")
+        self.assertContains(resp, "tick to confirm")
+        entry.refresh_from_db()
+        self.assertEqual(entry.rate, D("0.0005"))
+        self.assertEqual(self.done(entry, new_rate_bps="6", confirm_tracker="on").status_code, 302)
+        entry.refresh_from_db()
+        self.assertEqual(entry.rate, D("0.0006"))
 
     def test_update_uses_one_row(self):
         self.post()

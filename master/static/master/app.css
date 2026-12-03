@@ -392,3 +392,13 @@ dialog.modal.rc-modal { width: min(1060px, calc(100vw - 32px)); }
 :root[data-theme="dark"] header.top nav a, :root[data-theme="dark"] header.top .user { color: #c8c8c8; }
 :root[data-theme="dark"] dialog.modal { border: 1px solid #3a3a3a; }
 :root[data-theme="dark"] dialog.modal::backdrop { background: rgba(0, 0, 0, .65); }
+
+/* Completed rate change window */
+.done-summary { margin: 0 0 12px; font-weight: 600; }
+.form-grid .req { color: var(--err); }
+.impact-warn { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: 8px; font-size: 13px; }
+.impact-warn b { color: var(--warn); }
+.impact-warn ul { margin: 6px 0; padding-left: 18px; }
+.impact-warn label.check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
+.impact-warn label.check input { width: auto; }
+.form-grid[hidden], .form-grid label[hidden] { display: none; }

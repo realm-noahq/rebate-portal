@@ -16,7 +16,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .forms import AdhocChangeForm, LineRowFormSet, RateChangeForm, rate_change_rows
+from .forms import (AdhocChangeForm, CompletedChangeForm, LineRowFormSet, RateChangeForm, rate_change_rows,
+                    tracker_impact)
 from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
 from .rates import ACTIVE, NOT_STARTED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
@@ -282,7 +283,23 @@ def rates(request):
     rc_rows, dialog_open, editing = [RateChangeForm(auto_id=False)], False, None
     adhoc_initial = {"year": period["year"], "quarter": period["q"]}
     adhoc_form, adhoc_open = AdhocChangeForm(initial=adhoc_initial), False
+    done_form, done_entry = None, None   # the Completed rate change window (correct it / move it back)
 
+    if request.method == "POST" and request.POST.get("form_kind") == "done":
+        done_entry = get_object_or_404(RateCardEntry.objects.select_related("fund", "group", "platform"),
+                                       pk=request.POST.get("entry_id"))
+        done_form = CompletedChangeForm(request.POST, request.FILES, entry=done_entry, auto_id="done-%s")
+        if done_form.is_valid():
+            e, action = done_entry, done_form.cleaned_data["action"]
+            label = f"{e.group} {e.fund.short_name or e.fund.code}{f' on {e.platform.name}' if e.platform else ''}"
+            rc = done_form.save()
+            if action == CompletedChangeForm.CORRECT:
+                messages.success(request, f"Corrected {label}: {bps(e.rate)} bps from {e.effective_from:%d/%m/%Y}. "
+                                          "The rate card is updated; the reason is in History.")
+            else:
+                messages.success(request, f"Moved {label} back to {rc.get_status_display()} and took its rate off the "
+                                          "rate card. Complete it again when it's ready.")
+            return redirect(rates_url + "#changes")
     if request.method == "POST" and request.POST.get("form_kind") == "card":
         # take a wrong entry off the rate card (e.g. a rate set up for a group that has no lines); history keeps it
         e = get_object_or_404(RateCardEntry, pk=request.POST.get("entry_id"))
@@ -314,7 +331,7 @@ def rates(request):
                                       f"The rate card is unchanged.")
             return redirect(rates_url + "#changes")
         adhoc_open = True
-    elif request.method == "POST":
+    elif request.method == "POST" and request.POST.get("form_kind") != "done":
         pk = request.POST.get("change_id") or None
         editing = get_object_or_404(RateChange, pk=pk) if pk else None
         if editing and editing.is_loaded:
@@ -420,7 +437,7 @@ def rates(request):
             "kind": "loaded", "type": "card", "date": e.effective_from, "fund": e.fund, "group": e.group,
             "platform": e.platform,
             "old": book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1)),
-            "new": e.rate, "status": "Closed and loaded", "status_code": RateChange.LOADED, "change": rc,
+            "new": e.rate, "status": "Completed", "status_code": RateChange.LOADED, "change": rc, "entry": e,
             "file": rc.agreement_file if rc else None, "reference": e.reference})
     for a in (AdhocChange.objects.select_related("fund", "group", "platform").annotate(n_lines=Count("overrides"))):
         start, end = quarter_bounds(a.year, a.quarter)
@@ -453,11 +470,35 @@ def rates(request):
         "rc_rows": rc_rows, "form": rc_rows[0], "dialog_open": dialog_open, "editing": editing,
         "rc_failed": len(rc_rows) > 1 and any(f.is_bound and f.errors for f in rc_rows),
         "rc_options": _rate_change_options(),
+        "done_form": done_form or CompletedChangeForm(entry=RateCardEntry(rate=Decimal(0)), auto_id="done-%s"),
+        "done_entry": done_entry,
+        "rc_done": {r["entry"].pk: {
+            "summary": (f"{r['fund'].short_name or r['fund'].code} · {r['group']} · {r['platform'] or 'All platforms'}"
+                        f" – {bps(r['old']) if r['old'] is not None else 'none'} → {bps(r['new'])} bps"
+                        f" from {r['date']:%d/%m/%Y}"),
+            "effective_from": r["date"].isoformat(), "new_rate_bps": bps(r["new"]),
+            "notes": r["change"].notes if r["change"] else r["entry"].note,
+            "file": r["change"].agreement_name if r["change"] else "", "in_register": bool(r["change"])}
+            for r in change_rows if r["kind"] == "loaded"},
         "rc_pending": {rc.pk: {"fund": rc.fund_id, "group": rc.group_id, "platform": rc.platform_id or "",
                                "effective_from": rc.effective_from.isoformat(), "new_rate_bps": bps(rc.new_rate),
                                "status": rc.status, "notes": rc.notes, "file": rc.agreement_name}
                        for rc in pending},
     })
+
+
+@login_required
+def rate_change_impact(request):
+    """JSON for the Completed rate change window: Tracker quarters with progress that correcting the entry to the
+    given date (or moving it back, with no date) would affect."""
+    e = get_object_or_404(RateCardEntry, pk=request.GET.get("entry"))
+    dates = [e.effective_from]
+    if request.GET.get("date"):
+        try:
+            dates.append(datetime.strptime(request.GET["date"], "%Y-%m-%d").date())
+        except ValueError:
+            pass
+    return JsonResponse({"impact": tracker_impact(e, dates)})
 
 
 def _no_duplicate_rows(rows):

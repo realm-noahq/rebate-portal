@@ -41,7 +41,7 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 
 ## Rules
 
-* **Change a rate:** Rates → **+ Rate card change** (or click the rate on the Rate card → Change this rate). When it's Closed and loaded it is added to the rate card from its effective date; the old rate stays as history. For one quarter only, use **+ Ad hoc change**.
+* **Change a rate:** Rates → **+ Rate card change** (or click the rate on the Rate card → Change this rate). When it's Completed it is added to the rate card from its effective date; the old rate stays as history. For one quarter only, use **+ Ad hoc change**.
   Leave Platform blank for all platforms. A platform-specific entry beats an all-platforms entry.
 * **One-off rate for a single line:** add an override on the line. To end it, add another override with the rate left blank.
 * **Remove a line:** set its End Date. Don't delete it.

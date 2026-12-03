@@ -261,7 +261,7 @@ def agreement_upload_path(instance, filename):
 class RateChange(models.Model):
     """A rate change from proposal to being loaded into the rate card.
 
-    Proposed -> Agreement executed -> Closed and loaded. When it reaches "Closed and loaded" the app adds the
+    Proposed -> Agreement executed -> Completed. When it reaches "Completed" the app adds the
     matching rate card entry, so calculations pick up the new rate from the effective date.
     """
 
@@ -271,7 +271,7 @@ class RateChange(models.Model):
     STATUS_CHOICES = [
         (PROPOSED, "Proposed"),
         (EXECUTED, "Agreement executed"),
-        (LOADED, "Closed and loaded"),
+        (LOADED, "Completed"),
     ]
 
     fund = models.ForeignKey(Fund, on_delete=models.PROTECT, related_name="rate_changes")

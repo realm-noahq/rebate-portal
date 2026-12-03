@@ -9,7 +9,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .models import AdhocChange, Fund, Platform, RateCardEntry, RateChange, RateOverride, RebateGroup, RebateLine
-from .rates import RateBook, quarter_bounds
+from .rates import RateBook, current_quarter, quarter_bounds
 
 
 class RateEngineTests(TestCase):
@@ -364,9 +364,10 @@ class PageTests(TestCase):
         c = resp.context
         self.assertEqual((c["new_lines"], c["increases"], c["decreases"], c["adhoc_count"], c["adhoc_lines"]),
                          (1, 1, 1, 1, 1))
-        for label in ("New rebates", "Rate increases", "1 decrease", "Ad hoc changes", "Open rate changes",
-                      "Data check items"):
+        for label in ("Tracker rows complete", "Rate changes to act on", "Rate changes in 2026 Q3", "1 up · 1 down · 1 ad hoc",
+                      "Agreements to watch", "Data health", "1 starting · 0 ending", "2026 Q3 progress"):
             self.assertContains(resp, label)
+        self.assertEqual([m["line"].row_id for m in c["movers"]], ["R0003"])
         self.assertNotContains(resp, "Active lines</div>")
         self.assertNotContains(resp, "(first day of the quarter)")
         # the next quarter is a different picture
@@ -384,14 +385,59 @@ class PageTests(TestCase):
     def test_every_page_uses_year_and_quarter(self):
         for name in ("overview", "lines", "rates", "quarter"):
             resp = self.client.get(reverse(f"master:{name}"), {"year": 2026, "q": 3})
-            self.assertContains(resp, '<select name="q">', msg_prefix=name)
-            self.assertContains(resp, "Q3 (Jul)", msg_prefix=name)
+            # one quarter picker, in the header
+            self.assertContains(resp, 'name="q"', count=1, msg_prefix=name)
+            self.assertContains(resp, 'class="quarter-pick', msg_prefix=name)
+            self.assertContains(resp, '<option value="3" selected>Q3 (Jul)', msg_prefix=name)
             self.assertNotContains(resp, 'type="date" name="as_at"', msg_prefix=name)
         resp = self.client.get(reverse("master:rates"), {"year": 2026, "q": 3})
         self.assertEqual(resp.context["as_at"], date(2026, 7, 1))
         # an old-style date link opens the quarter it falls in
         resp = self.client.get(reverse("master:lines"), {"as_at": "2026-08-15"})
         self.assertEqual((resp.context["year"], resp.context["q"], resp.context["as_at"]), (2026, 3, date(2026, 7, 1)))
+
+    def test_quarter_is_picked_once_for_every_page(self):
+        cur = current_quarter()
+        # first visit: this quarter, with no "This quarter" button
+        resp = self.client.get(reverse("master:overview"))
+        self.assertEqual((resp.context["year"], resp.context["q"]), cur)
+        self.assertNotContains(resp, 'class="qp-now"')
+        # picking a quarter in the header returns to the same page (its filters kept, any old year/q dropped)...
+        back = reverse("master:lines") + "?platform=%d" % self.hub.pk
+        resp = self.client.post(reverse("master:set_quarter"), {"year": 2025, "q": 2, "next": back})
+        self.assertRedirects(resp, back, fetch_redirect_response=False)
+        # ...and every page then shows it, with no year / q in the address
+        for name in ("overview", "lines", "rates", "quarter"):
+            resp = self.client.get(reverse(f"master:{name}"))
+            self.assertEqual((resp.context["year"], resp.context["q"]), (2025, 2), name)
+            # another year is picked, so the button names the year too
+            self.assertContains(resp, f"Back to {cur[0]} Q{cur[1]}</button>", msg_prefix=name)
+        self.assertEqual(self.client.get(reverse("master:lines")).context["qp"]["next"], reverse("master:lines"))
+        # in the same year it just names the quarter
+        other_q = 1 if cur[1] != 1 else 2
+        resp = self.client.get(reverse("master:overview"), {"year": cur[0], "q": other_q})
+        self.assertContains(resp, f"Back to Q{cur[1]}</button>")
+        # a link that names a quarter switches to it and it stays
+        self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
+        self.assertEqual(self.client.get(reverse("master:rates")).context["as_at"], date(2026, 7, 1))
+        # "This quarter" goes back; an address on another site is not followed
+        resp = self.client.post(reverse("master:set_quarter"), {"current": "1", "next": "https://example.com/"})
+        self.assertRedirects(resp, reverse("master:overview"), fetch_redirect_response=False)
+        self.assertEqual((self.client.get(reverse("master:lines")).context["year"],
+                          self.client.get(reverse("master:lines")).context["q"]), cur)
+
+    def test_home_progress_shows_done_and_eye_check(self):
+        from .models import TrackerRow
+        TrackerRow.objects.create(year=2026, quarter=3, platform=self.hub, fund=self.stif, group=self.evi,
+                                  status=TrackerRow.EYE_CHECK, amount=D("120.50"))
+        resp = self.client.get(reverse("master:overview"), {"year": 2026, "q": 3})
+        c = resp.context
+        self.assertEqual((c["t_complete"], c["t_eye"], c["t_pct"]), (0, 1, 0))
+        (e,) = c["eye_check"]
+        self.assertEqual((e["row"]["platform"], e["row"]["amount"]), (self.hub, D("120.50")))
+        self.assertIn(f"platform={self.hub.pk}&fund={self.stif.pk}&group={self.evi.pk}", e["url"])
+        self.assertContains(resp, "1 pending eye check")
+        self.assertContains(resp, "$120.50")
 
     def test_lines_clear_filters(self):
         self.assertNotContains(self.client.get(reverse("master:lines")), "Clear filters")
@@ -737,15 +783,14 @@ class AddMappingFromChecksTests(TestCase):
         orphan = RebateGroup.objects.create(name="Lonsec")
         e = RateCardEntry.objects.create(fund=self.stif, group=orphan, effective_from=date(2020, 1, 1), rate=D("0.0003"))
         resp = self.client.get(reverse("master:overview"))
-        sec = next(x for x in resp.context["sections"] if x["title"] == "Rate card entries with no lines")
-        (add_line, show), = [row for row, r in zip(sec["links"], sec["rows"]) if r[1] == orphan]
-        self.assertEqual(add_line[0], "Add line")
-        self.assertIn(reverse("master:add_lines") + f"?fund={self.stif.pk}&group={orphan.pk}&next=", add_line[1])
-        # the rate opens on the rate card on the Rates tab, not an admin form
-        self.assertEqual(show[0], "Show rates")
-        self.assertTrue(show[1].startswith("/rates/?") and show[1].endswith(f"#rate-card-{orphan.pk}-{self.stif.pk}"))
-        rates = self.client.get(show[1])
-        self.assertIn(e.pk, [x["id"] for x in rates.context["card_history"][f"{orphan.pk}-{self.stif.pk}"]])
+        # listed on Home under Agreements to watch, not as a data check
+        self.assertFalse(any(x["title"] == "Rate card entries with no lines" for x in resp.context["sections"]))
+        n, = [x for x in resp.context["no_lines"] if x["item"].group == orphan]
+        self.assertIn(reverse("master:add_lines") + f"?fund={self.stif.pk}&group={orphan.pk}&next=", n["add_url"])
+        self.assertContains(resp, n["url"])
+        # its rate card page lists the rate
+        self.assertContains(self.client.get(n["url"]), "Lonsec")
+        self.assertIn(e.pk, [x["id"] for x in self.client.get(reverse("master:rates")).context["card_history"][f"{orphan.pk}-{self.stif.pk}"]])
         # a wrong entry can be taken off the rate card from there; the history keeps it
         resp = self.client.post(reverse("master:rates"), {"form_kind": "card", "entry_id": e.pk}, follow=True)
         self.assertContains(resp, "Removed from the rate card: Lonsec STIF 3 bps from 01/01/2020.")
@@ -753,7 +798,7 @@ class AddMappingFromChecksTests(TestCase):
         self.assertEqual(RateCardEntry.history.filter(id=e.pk).latest("history_date").history_change_reason,
                          "Removed from the rate card on the Rates tab")
         # Add lines opens with the fund and group already filled in on the first row
-        form = self.client.get(add_line[1]).context["formset"].forms[0]
+        form = self.client.get(n["add_url"]).context["formset"].forms[0]
         self.assertEqual((str(form.initial["fund"]), str(form.initial["group"])), (str(self.stif.pk), str(orphan.pk)))
 
     def test_add_one_and_add_all(self):
@@ -1179,6 +1224,11 @@ class RateCardItemTests(TestCase):
         RateCardEntry.objects.create(fund=self.stif, group=self.zen, effective_from=date(2026, 7, 1), rate=D("0.0005"))
         line.refresh_from_db()
         self.assertEqual(line.rate_card.group, self.zen)
+        # Home lists it under Agreements to watch as ready to go live; the Tracker progress counts the quarter's rows
+        home = self.client.get(reverse("master:overview"), {"year": 2026, "q": 3})
+        self.assertEqual([(p["line"], p["ready"]) for p in home.context["planned"]], [(line, True)])
+        self.assertContains(home, "Ready – untick Planned")
+        self.assertEqual(home.context["t_total"], len(tracker.context["rows"]))
 
     def test_last_rate_cant_go_while_lines_use_it(self):
         from .models import RateCardItem

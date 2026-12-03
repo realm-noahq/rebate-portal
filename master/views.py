@@ -12,6 +12,8 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -20,42 +22,33 @@ from .forms import (AdhocChangeForm, CompletedChangeForm, LineRowFormSet, RateCh
                     tracker_impact)
 from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardItem, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
+from .period import parse_quarter, period as period_for, picked, remember
 from .rates import ACTIVE, NOT_STARTED, PLANNED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
 from .templatetags.rebate import money
 
 
 # ---------------------------------------------------------------- helpers
-QUARTERS = [(1, "Jan"), (2, "Apr"), (3, "Jul"), (4, "Oct")]
-
-
 def _period(request):
-    """The Year + Quarter picked on the page (default: this quarter). Figures are as at the quarter's first day.
-
-    Older links that pass ?as_at=YYYY-MM-DD still work: they open the quarter that date falls in."""
-    y, q = current_quarter()
-    if request.GET.get("year") or request.GET.get("q"):
-        y, q = _quarter(request)
-    elif request.GET.get("as_at"):
-        try:
-            y, q = current_quarter(datetime.strptime(request.GET["as_at"], "%Y-%m-%d").date())
-        except ValueError:
-            pass
-    return {"year": y, "q": q, "as_at": quarter_bounds(y, q)[0], "quarter": f"{y} Q{q}",
-            "years": range(2024, date.today().year + 2), "quarters": QUARTERS,
-            "period_qs": f"year={y}&q={q}"}
+    """The quarter picked in the header (remembered across pages). Figures are as at the quarter's first day."""
+    return period_for(request)
 
 
 def _quarter(request, src=None):
-    y, q = current_quarter()
-    src = request.GET if src is None else src
-    try:
-        y = int(src.get("year", y))
-        q = int(src.get("q", q))
-        if q not in (1, 2, 3, 4):
-            raise ValueError
-    except ValueError:
+    return parse_quarter(request.GET if src is None else src, picked(request) if src is None else None)
+
+
+@require_POST
+def set_quarter(request):
+    """The header's quarter picker: remember the quarter, then go back to the page it was picked on."""
+    if request.POST.get("current"):
         y, q = current_quarter()
-    return y, q
+    else:
+        y, q = parse_quarter(request.POST)
+    remember(request, y, q)
+    nxt = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        nxt = reverse("master:overview")
+    return redirect(nxt)
 
 
 def _lines():
@@ -100,9 +93,8 @@ def _platform_summary(results, funds):
 # ---------------------------------------------------------------- overview
 @login_required
 def overview(request):
-    """High-level picture: headline numbers, data checks, open rate changes.
-
-    Pick a year and quarter; everything is worked out as at the first day of that quarter."""
+    """Home: the work for the quarter picked in the header – Tracker progress, rate changes, agreements to watch and
+    data health. Everything is worked out as at the first day of that quarter."""
     period = _period(request)
     as_at = period["as_at"]
 
@@ -119,31 +111,86 @@ def overview(request):
             messages.info(request, "Nothing to add – those codes are already mapped.")
         return redirect(reverse("master:overview") + f"?{period['period_qs']}#checks")
 
+    year, q = period["year"], period["q"]
+    q_start, q_end = quarter_bounds(year, q)
     book, all_lines, results = _evaluate(as_at)
+    qs = period["period_qs"]
+
+    # 1. Quarter progress: how much of the Tracker is done, and the rows waiting for an eye check
+    #    (the detail and the review itself are on the Tracker tab)
+    _, _, t_rows = _quarter_rows(year, q)
+    _with_tracking(year, q, t_rows)
+    tracker_url = reverse("master:quarter")
+    t_counts = Counter(r["status"] for r in t_rows)
+    t_amount = sum((r["amount"] for r in t_rows if r["amount"] is not None), Decimal("0"))
+    eye_check = [{"row": r, "url": f"{tracker_url}?" + urlencode(
+                    {"platform": r["platform"].id, "fund": r["fund"].id, "group": r["group"].id if r["group"] else "",
+                     **dict(year=year, q=q)})}
+                 for r in t_rows if r["status"] == TrackerRow.EYE_CHECK]
+
+    # 2. Rates: changes still to act on, and what changes in the quarter
+    open_changes = list(RateChange.objects.exclude(status=RateChange.LOADED)
+                        .select_related("fund", "group", "platform").order_by("effective_from"))
+    for c in open_changes:
+        c.due = c.effective_from <= q_end      # in force by the end of the quarter, so the Tracker needs it
+    in_quarter = []
+    for e in (RateCardEntry.objects.filter(effective_from__range=(q_start, q_end))
+              .select_related("fund", "group", "platform").order_by("effective_from")):
+        old = book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1))
+        in_quarter.append({"kind": "Rate card", "date": e.effective_from, "fund": e.fund, "group": e.group,
+                           "platform": e.platform, "old": old, "new": e.rate, "move": _rate_move(old, e.rate),
+                           "lines": None})
+    adhoc = list(AdhocChange.objects.filter(year=year, quarter=q).select_related("fund", "group", "platform")
+                 .annotate(n=Count("overrides")))
+    for a in adhoc:
+        old = book.card_rate(a.fund_id, a.platform_id, a.group_id, q_start)
+        in_quarter.append({"kind": "Ad hoc", "date": q_start, "fund": a.fund, "group": a.group, "platform": a.platform,
+                           "old": old, "new": a.rate, "move": _rate_move(old, a.rate), "lines": a.n})
+    moves = Counter(r["move"][0] for r in in_quarter if r["kind"] == "Rate card")
+
+    # 3. Agreements to watch: rate cards with no lines yet, planned lines, lines starting or ending in the quarter
+    no_lines = []
+    for item in (RateCardItem.objects.annotate(n=Count("lines")).filter(n=0)
+                 .select_related("fund", "group").order_by("group__name", "fund__code")):
+        rate = book.card_rate(item.fund_id, None, item.group_id, as_at)
+        here = reverse("master:overview") + f"?{qs}#watch"
+        no_lines.append({"item": item, "rate": rate, "url": reverse("master:rate_card_item", args=[item.pk]),
+                         "pending": sum(1 for c in open_changes if (c.group_id, c.fund_id) == (item.group_id, item.fund_id)),
+                         "add_url": reverse("master:add_lines") + "?" + urlencode(
+                             {"fund": item.fund_id, "group": item.group_id, "next": here})})
+    items = {(i.group_id, i.fund_id) for i in RateCardItem.objects.all()}
+    planned = [{"line": l, "ready": (l.group_id, l.fund_id) in items} for l in all_lines if l.planned]
+    movers = sorted(
+        [("Starts", l.start_date, l) for l in all_lines
+         if not l.planned and l.start_date and q_start <= l.start_date <= q_end] +
+        [("Ends", l.end_date, l) for l in all_lines
+         if not l.planned and l.end_date and q_start <= l.end_date <= q_end],
+        key=lambda m: (m[1], m[2].row_id))
+    new_lines = sum(1 for m in movers if m[0] == "Starts")
+
+    def line_url(l):
+        return f"{reverse('master:lines')}?{urlencode({'search': l.row_id, 'status': ''})}&{qs}#line-{quote(l.row_id)}"
+    for p in planned:
+        p["url"] = line_url(p["line"])
+    movers = [{"change": c, "date": d, "line": l, "url": line_url(l)} for c, d, l in movers]
+
+    # 4. Data health: the checks, as a safety net
     sections = _check_sections(results, all_lines, period)
     issues = sum(len(s["rows"]) for s in sections if s["level"] in ("error", "warn"))
 
-    open_changes = RateChange.objects.exclude(status=RateChange.LOADED).select_related("fund", "group", "platform")
-    upcoming = (RateCardEntry.objects.select_related("fund", "platform", "group")
-                .filter(effective_from__gte=as_at).order_by("effective_from"))
-
-    # Headline figures for the chosen quarter
-    q_start, q_end = quarter_bounds(period["year"], period["q"])
-    new_lines = sum(1 for l in all_lines if not l.planned and l.start_date and q_start <= l.start_date <= q_end)
-    increases = decreases = 0
-    for e in RateCardEntry.objects.filter(effective_from__range=(q_start, q_end)):
-        old = book.card_rate(e.fund_id, e.platform_id, e.group_id, e.effective_from - timedelta(days=1))
-        if old is not None and e.rate > old:      # a group's first rate isn't an increase
-            increases += 1
-        elif old is not None and e.rate < old:
-            decreases += 1
-    adhoc = AdhocChange.objects.filter(year=period["year"], quarter=period["q"]).annotate(n=Count("overrides"))
-
     return render(request, "master/overview.html", {
-        **period, "sections": sections, "issues": issues,
-        "new_lines": new_lines, "increases": increases, "decreases": decreases,
+        **period, "countdown": _next_quarter_countdown(),
+        "t_total": len(t_rows), "t_amount": t_amount, "eye_check": eye_check,
+        "t_complete": t_counts[TrackerRow.COMPLETE], "t_eye": t_counts[TrackerRow.EYE_CHECK],
+        "t_pct": round(100 * t_counts[TrackerRow.COMPLETE] / len(t_rows)) if t_rows else 0,
+        "t_status": [(code, label, t_counts[code]) for code, label in TrackerRow.STATUSES],
+        "open_changes": open_changes, "n_due": sum(c.due for c in open_changes),
+        "in_quarter": in_quarter, "increases": moves["ok"], "decreases": moves["warn"],
         "adhoc_count": len(adhoc), "adhoc_lines": sum(a.n for a in adhoc),
-        "open_changes": open_changes, "upcoming": upcoming, "countdown": _next_quarter_countdown(),
+        "no_lines": no_lines, "planned": planned, "movers": movers, "new_lines": new_lines,
+        "n_ends": len(movers) - new_lines, "n_watch": len(no_lines) + len(planned),
+        "sections": sections, "issues": issues,
+        "failing": [s for s in sections if s["rows"]], "passing": [s for s in sections if not s["rows"]],
     })
 
 
@@ -191,7 +238,7 @@ def lines(request):
     if request.GET.get("format") == "xlsx":
         return _xlsx_response(f"Rebate master {period['quarter']} (as at {as_at:%Y-%m-%d}).xlsx", [("Master", *_master_sheet(results))])
 
-    filtered = any(f[k] for k in ("platform", "fund", "group", "check", "search")) or f["status"] != ACTIVE         or (period["year"], period["q"]) != current_quarter()
+    filtered = any(f[k] for k in ("platform", "fund", "group", "check", "search")) or f["status"] != ACTIVE
     return render(request, "master/lines.html", {
         "filtered": filtered,
         **period, "results": results, "f": f, "platforms": Platform.objects.all(), "funds": Fund.objects.all(),
@@ -621,7 +668,7 @@ def add_mappings_for(lines):
 
 
 def _check_sections(results, all_lines, period):
-    """The data checks on the Overview. Every row gets buttons ("links") that jump to where it is fixed."""
+    """The data checks on Home (Data health). Every row gets buttons ("links") that jump to where it is fixed."""
     sections = []
     back = urlencode({"next": reverse("master:overview") + f"?{period['period_qs']}#checks"})
 
@@ -687,21 +734,7 @@ def _check_sections(results, all_lines, period):
         action={"kind": "add_mapping", "label": "Add mapping", "all_label": "Add all", "ids": missing_ids},
         links=[[go_to_line(row[0])] for row in missing_map])
 
-    used = {(l.group_id, l.fund_id) for l in all_lines}
-    unused = [e for e in RateCardEntry.objects.select_related("fund", "group", "platform")
-              if (e.group_id, e.fund_id) not in used]
-    add("Rate card entries with no lines", "Rates set up for a fund and group that has no master line "
-        "(e.g. a rebate on the tracker that is missing from the master).",
-        ["Fund", "Group", "Platform", "Effective from", "Rate (bps)", "Reference"],
-        [[e.fund.code, e.group, e.platform or "All", e.effective_from, bps(e.rate), e.reference] for e in unused],
-        "warn",
-        # the fix is usually to add the missing master line (prefilled with this fund, group and platform),
-        # or to correct / remove the rate
-        links=[[("Add line", reverse("master:add_lines") + "?" + urlencode(
-                    {"fund": e.fund_id, "group": e.group_id, **({"platform": e.platform_id} if e.platform_id else {})})
-                 + "&" + back),
-                ("Show rates", card_link(e.group_id, e.fund_id))] for e in unused])
-
+    # (rate cards with no lines are listed under "Agreements to watch" on Home, not here)
     no_start = [l for l in all_lines if not l.start_date and not l.planned]
     add("Lines with no start date", "For information: a line with no start date counts as active from the beginning.",
         ["Row ID", "Platform", "Fund", "Group", "Portfolio / client"],
@@ -815,7 +848,7 @@ def quarter(request):
         "amount_total": sum(amounts, Decimal("0")), "n_amount": len(amounts),
         **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES, "f": f,
         "total": total,
-        "filtered": any(f.values()) or (period["year"], period["q"]) != current_quarter(),
+        "filtered": any(f.values()),
         "status_qs": urlencode({**keep, "year": year, "q": q}),
         "platforms": Platform.objects.all(), "funds": Fund.objects.all(), "groups": RebateGroup.objects.all(),
         "status_counts": [(code, label, counts.get(code, 0)) for code, label in TrackerRow.STATUSES]})

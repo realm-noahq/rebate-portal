@@ -30,9 +30,13 @@ Also set `REBATEHUB_SECRET_KEY` to a real secret key.
 
 ## What's where
 
+The **Quarter** picker at the top right sets the quarter for every page. It stays picked as you move between
+pages (an orange outline means it isn't this quarter; **Back to Q…** returns to the current quarter). A link that names a quarter,
+like `?year=2026&q=3`, switches to it.
+
 | Page | What it does |
 |---|---|
-| Home | Lines by platform (active, removed, not started, overrides, needing attention), upcoming rate card changes, open rate changes. Pick any "as at" date. |
+| Home | The quarter's work list, for the year and quarter picked: how much of the Tracker is done and the rows pending eye check, rate changes still to act on and those taking effect in the quarter, agreements to watch (rate cards with no lines yet, planned lines, lines starting or ending), and Data health – the master data checks, shown as "All clear" until one finds rows. |
 | Master data | Every rebate line, with status and rates worked out for any date. Filter, search, download to Excel. **Add lines** opens a row to fill in; **+ Add row** adds another, or paste rows from Excel (Fund to Note) and rows are added to fit. Row IDs are given in order on save. |
 | Rates | Rate changes (rate card and ad hoc), then the **Rate card**: the rule for every line's rate, one rate per rebate group × fund (bps), with platform exceptions. Click a rate for its history, to change it (opens + Rate card change filled in), to remove an entry made by mistake, or **Open rate card**. |
 | Rate card page | One per rebate group × fund – the agreement. Its rates (with platform exceptions and agreement documents), changes in progress, every line it covers by platform, what the Tracker has for it each quarter, and a note. **+ Add lines** and **Change this rate** start from here; **End all lines** gives every open line the same end date when an agreement ends. Open it from the rate pop-up on the Rates tab, or a line's group on Master data. |

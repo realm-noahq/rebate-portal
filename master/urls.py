@@ -7,6 +7,7 @@ app_name = "master"
 
 urlpatterns = [
     path("", views.overview, name="overview"),
+    path("quarter/pick/", views.set_quarter, name="set_quarter"),
     path("lines/", views.lines, name="lines"),
     path("lines/add/", views.add_lines, name="add_lines"),
     path("rates/", views.rates, name="rates"),

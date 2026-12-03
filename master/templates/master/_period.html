@@ -1,3 +1,0 @@
-{# Year + Quarter dropdowns. Figures are worked out as at the first day of the chosen quarter. #}
-<label>Year <select name="year">{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
-<label>Quarter <select name="q">{% for n, month in quarters %}<option value="{{ n }}" {% if n == q %}selected{% endif %}>Q{{ n }} ({{ month }})</option>{% endfor %}</select></label>

@@ -21,7 +21,6 @@
 </div>
 
 <form class="filters">
-  {% include "master/_period.html" %}
   <label>Platform <select name="platform"><option value="">All</option>
     {% for p in platforms %}<option value="{{ p.id }}" {% if f.platform == p.id|stringformat:"s" %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
   <label>Fund <select name="fund"><option value="">All</option>

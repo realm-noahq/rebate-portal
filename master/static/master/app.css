@@ -48,7 +48,7 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
 .grid { display: grid; gap: 16px; }
 .grid.kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 16px; }
-.grid.two { grid-template-columns: 1fr 1fr; }
+.grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 900px) { .grid.two { grid-template-columns: 1fr; } }
 .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .kpi .n { font-size: 26px; font-weight: 600; }
@@ -416,3 +416,36 @@ tr.subtotal td { border-top: 1px solid var(--line); background: var(--head-bg); 
 .end-lines { max-width: 560px; margin-top: 8px; }
 .end-lines input { font: inherit; padding: 4px 6px; }
 .exc-chip { background: var(--warn-bg); color: var(--warn); }
+
+/* Home: quarter progress bar, "x / y" on a headline box, passed checks */
+.kpi .n .of { font-size: 16px; font-weight: 500; color: var(--muted); }
+.progress-sum { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+@media (max-width: 760px) { .progress-sum { grid-template-columns: minmax(0, 1fr); } }
+.progress-sum .sub-title { margin-top: 0; }
+.big-bar { height: 14px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 6px 0 10px; }
+.big-bar i { display: block; height: 100%; background: var(--ok); border-radius: 99px; }
+.progress-line { margin: 0 0 8px; }
+.status-chips { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+a.st-pill { text-decoration: none; border: 1px solid var(--line); }
+a.st-pill.st-not_started { background: var(--field); color: var(--navy); }
+a.st-pill.st-in_progress { background: var(--st-progress); border-color: var(--st-progress-line); color: var(--progress-ink); }
+a.st-pill.st-eye_check { background: var(--st-check); border-color: var(--st-check-line); color: var(--check-ink); }
+.eye-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+.eye-list li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.passed { display: block; margin-top: 6px; }
+.passed .chip { background: var(--ok-bg); color: var(--ok); font-weight: 500; margin: 2px 2px 2px 0; }
+#progress, #rates, #watch, #checks { scroll-margin-top: 16px; }
+.nowrap { white-space: nowrap; }
+
+/* Header quarter picker: one quarter for every page */
+.quarter-pick { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.quarter-pick + .theme-toggle { margin-left: 0; }
+.quarter-pick .qp-label { color: #c9d4ea; font-size: 12px; }
+.quarter-pick select { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25);
+  border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 13px; }
+.quarter-pick select option { color: #1d2433; }
+.quarter-pick.past select { border-color: #f5b041; box-shadow: 0 0 0 1px #f5b041; }   /* not this quarter */
+.qp-now { background: #f5b041; border: 1px solid #f5b041; color: #1d2433; border-radius: 6px; padding: 4px 10px;
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }   /* same orange as the outline */
+.qp-now:hover { background: #f8c471; border-color: #f8c471; }
+@media (max-width: 760px) { .quarter-pick .qp-label { display: none; } }

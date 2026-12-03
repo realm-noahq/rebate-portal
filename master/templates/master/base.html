@@ -20,6 +20,17 @@
       <a href="{% url 'admin:index' %}">Reference data</a>
       {% endwith %}
     </nav>
+    {% if qp %}
+    {# one quarter for every page: picked here, remembered until it's changed #}
+    <form method="post" action="{% url 'master:set_quarter' %}" class="quarter-pick{% if not qp.is_current %} past{% endif %}"
+          title="The quarter every page shows. It stays picked as you move between pages.">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ qp.next }}">
+      <span class="qp-label">Quarter</span>
+      <select name="year" aria-label="Year" onchange="this.form.submit()">{% for y in qp.years %}<option {% if y == qp.year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+      <select name="q" aria-label="Quarter" onchange="this.form.submit()">{% for n, month in qp.quarters %}<option value="{{ n }}" {% if n == qp.q %}selected{% endif %}>Q{{ n }} ({{ month }})</option>{% endfor %}</select>
+      {% if not qp.is_current %}<button name="current" value="1" class="qp-now" title="Go back to the current quarter">{{ qp.back_label }}</button>{% endif %}
+    </form>
+    {% endif %}
     <button type="button" class="theme-toggle" aria-pressed="false" title="Switch to dark mode" aria-label="Switch to dark mode"><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg></button>
   </div>
 </header>

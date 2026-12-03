@@ -46,9 +46,9 @@
   <thead><tr><th>Platform</th><th>Fund</th><th>APIR</th><th>Rebate group</th><th class="num">Rate (bps)</th><th class="num">Amount ($)</th><th>Status</th>
     <th class="marks"><span class="has-tip" tabindex="0" title="⚑ Worth checking – hover the flag, or open the row, to see why. It's raised when the rate changes during the quarter, the lines in the row have different rates (overrides), a master line has no rebate group, or there's no rate in master.&#10;✎ Has progress or a note – open the row to read it.">Notes</span></th></tr></thead>
   <tbody>{% for r in rows %}
-    <tr class="trow st-{{ r.status }}" tabindex="0" data-status="{{ r.status }}"
+    <tr class="trow st-{{ r.status }}{% if r.first_of_platform %} group-start{% endif %}" tabindex="0" data-status="{{ r.status }}"
         data-platform="{{ r.platform.id }}" data-fund="{{ r.fund.id }}" data-group="{{ r.group.id|default:0 }}">
-      <td><a href="{% url 'master:lines' %}?platform={{ r.platform.id }}&amp;{{ period_qs }}" title="Master data for {{ r.platform.name }}">{{ r.platform.name }}</a></td>
+      <td>{% if r.first_of_platform %}<a class="plat-name" href="{% url 'master:lines' %}?platform={{ r.platform.id }}&amp;{{ period_qs }}" title="Master data for {{ r.platform.name }}">{{ r.platform.name }}</a>{% endif %}</td>
       <td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
       <td>{{ r.group|default:"–" }}</td>
       <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td>

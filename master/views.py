@@ -844,6 +844,8 @@ def quarter(request):
         rows = [r for r in rows if r["status"] == f["status"]]
     keep = {k: v for k, v in f.items() if v and k != "status"}
     amounts = [r["amount"] for r in rows if r["amount"] is not None]
+    for prev, r in zip([None] + rows, rows):   # as on the rate card: the platform's name on its first row only
+        r["first_of_platform"] = prev is None or prev["platform"] != r["platform"]
     return render(request, "master/quarter.html", {
         "amount_total": sum(amounts, Decimal("0")), "n_amount": len(amounts),
         **period, "start": start, "end": end, "rows": rows, "statuses": TrackerRow.STATUSES, "f": f,

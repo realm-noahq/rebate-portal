@@ -455,3 +455,7 @@ h1 .head-flag { font-size: 12px; font-weight: 600; vertical-align: middle; margi
 .head-meta { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .head-meta b { color: var(--text); }
 .head-meta .exc-text { color: var(--warn); }
+
+/* Tracker: as on the rate card, each platform's name on its first row, with a line between platforms */
+#tracker tbody tr.group-start:not(:first-child) td { border-top: 2px solid var(--line); }
+#tracker .plat-name { font-weight: 600; }

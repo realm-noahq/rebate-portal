@@ -1083,6 +1083,11 @@ class QuarterTrackerTests(TestCase):
         # the quarter is in the header; the title only flags a quarter that isn't the current one
         self.assertContains(page, '<h1>Tracker<span class="pill warn head-flag">Not current quarter</span></h1>', html=True)
         self.assertNotContains(page, "Quarter set-up")
+        # as on the rate card: each platform's name once, on its first row
+        rows_ = page.context["rows"]
+        self.assertEqual([r["first_of_platform"] for r in rows_],
+                         [i == 0 or rows_[i - 1]["platform"] != r["platform"] for i, r in enumerate(rows_)])
+        self.assertEqual(page.content.decode().count('class="plat-name"'), len({r["platform"] for r in rows_}))
         rows = lambda **p: [r["platform"].name for r in self.client.get(url, {"year": 2026, "q": 3, **p}).context["rows"]]
         self.assertEqual(rows(platform=self.nw.pk), ["Netwealth"])
         self.assertEqual(rows(search="R0001"), ["Hub"])           # finds a row by one of its lines

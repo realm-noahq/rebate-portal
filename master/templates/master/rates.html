@@ -102,6 +102,9 @@
     Changes go through <b>+ Rate card change</b>; one-quarter exceptions are <b>Ad hoc</b> changes.
     {% if n_idle_groups %}Groups with no active lines (ended) are hidden –
     <button type="button" class="link-btn" id="toggle-idle" data-n="{{ n_idle_groups }}">show {{ n_idle_groups }}</button>.{% endif %}</p>
+  <p class="sub"><a class="btn ghost small" href="{% url 'master:rate_card_download' %}"
+     title="Every rate card entry, with its effective date, in the tracker workbook's Rate_Card columns">Download rate card for the tracker (Excel)</a>
+    <span class="hint">Fund Code, Fund Name, Platform, Rebate Group, Effective From, Rate – the same columns as the tracker workbook's Rate_Card tab, so it can be pasted straight in.</span></p>
   <div class="scroll">
   <table class="matrix">
     <thead><tr><th>Rebate group</th>{% for fund in funds %}<th>{{ fund.short_name|default:fund.code }}<br><span class="meta">{{ fund.code }}</span></th>{% endfor %}<th class="num">Active lines</th></tr></thead>

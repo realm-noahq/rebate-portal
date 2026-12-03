@@ -10,6 +10,7 @@ urlpatterns = [
     path("lines/", views.lines, name="lines"),
     path("lines/add/", views.add_lines, name="add_lines"),
     path("rates/", views.rates, name="rates"),
+    path("rates/rate-card.xlsx", views.rate_card_download, name="rate_card_download"),
     path("rates/current-rate/", views.current_rate, name="current_rate"),
     path("rates/change-impact/", views.rate_change_impact, name="rate_change_impact"),
     path("rates/adhoc-lines/", views.adhoc_lines, name="adhoc_lines"),

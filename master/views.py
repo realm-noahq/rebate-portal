@@ -890,6 +890,40 @@ def quarter_row(request):
     return HttpResponse(_tracker_html(request, year, q, row))
 
 
+@login_required
+def rate_card_download(request):
+    """The rate card in the tracker workbook's Rate_Card layout: one row per entry (every effective date, so the
+    workbook can pick the rate in force on any day), Platform "All" for all platforms, rates as decimals.
+    The data is an Excel table named Rate_Card, like the workbook's."""
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+    entries = RateCardEntry.objects.select_related("fund", "group", "platform").order_by(
+        "fund__code", "group__name", "platform__name", "effective_from")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Rate_Card"
+    ws.append(["Fund Code", "Fund Name", "Platform", "Rebate Group", "Effective From", "Rate"])
+    for e in entries:
+        ws.append([e.fund.code, e.fund.name, e.platform.name if e.platform else "All", e.group.name,
+                   e.effective_from, float(e.rate)])
+    n = ws.max_row
+    for (cell,) in ws.iter_rows(min_row=2, min_col=5, max_col=5):
+        cell.number_format = "dd/mm/yyyy"
+    for (cell,) in ws.iter_rows(min_row=2, min_col=6, max_col=6):
+        cell.number_format = "0.0000##"
+    for col, width in zip("ABCDEF", (12, 44, 16, 34, 14, 10)):
+        ws.column_dimensions[col].width = width
+    table = Table(displayName="Rate_Card", ref=f"A1:F{max(n, 2)}")
+    table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+    ws.add_table(table)
+    ws.freeze_panes = "A2"
+    buf = BytesIO()
+    wb.save(buf)
+    resp = HttpResponse(buf.getvalue(),
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = f'attachment; filename="Rate card {date.today():%Y-%m-%d}.xlsx"'
+    return resp
+
+
 def _xlsx_response(filename, sheets, percent_cols=None, rate_cols=None, money_cols=None):
     wb = Workbook()
     wb.remove(wb.active)

@@ -1103,3 +1103,27 @@ class AddLinesTests(TestCase):
         resp = self.client.post(reverse("master:add_lines"), self.data({}, {}), follow=True)
         self.assertContains(resp, "nothing to add")
         self.assertEqual(RebateLine.objects.count(), 2)
+
+
+class RateCardDownloadTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def test_download_in_tracker_layout(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        page = self.client.get(reverse("master:rates"))
+        self.assertContains(page, reverse("master:rate_card_download"))
+        r = self.client.get(reverse("master:rate_card_download"))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment", r["Content-Disposition"])
+        ws = load_workbook(BytesIO(r.content))["Rate_Card"]
+        rows = list(ws.iter_rows(values_only=True))
+        self.assertEqual(rows[0], ("Fund Code", "Fund Name", "Platform", "Rebate Group", "Effective From", "Rate"))
+        body = [(c, p, g, d.date(), rate) for c, _n, p, g, d, rate in rows[1:]]
+        self.assertEqual(body, [("OMF3725AU", "All", "Evidentia", date(2020, 1, 1), 0.0003),
+                                ("OMF3725AU", "All", "Evidentia", date(2026, 8, 1), 0.0004),
+                                ("OMF3725AU", "Netwealth", "Evidentia", date(2020, 1, 1), 0.0002)])
+        self.assertIn("Rate_Card", ws.tables)
+        self.assertEqual(ws.tables["Rate_Card"].ref, "A1:F4")

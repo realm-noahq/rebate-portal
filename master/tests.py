@@ -402,6 +402,7 @@ class PageTests(TestCase):
         resp = self.client.get(reverse("master:overview"))
         self.assertEqual((resp.context["year"], resp.context["q"]), cur)
         self.assertNotContains(resp, 'class="qp-now"')
+        self.assertNotContains(resp, "Not current quarter")
         # picking a quarter in the header returns to the same page (its filters kept, any old year/q dropped)...
         back = reverse("master:lines") + "?platform=%d" % self.hub.pk
         resp = self.client.post(reverse("master:set_quarter"), {"year": 2025, "q": 2, "next": back})
@@ -412,6 +413,7 @@ class PageTests(TestCase):
             self.assertEqual((resp.context["year"], resp.context["q"]), (2025, 2), name)
             # another year is picked, so the button names the year too
             self.assertContains(resp, f"Back to {cur[0]} Q{cur[1]}</button>", msg_prefix=name)
+            self.assertContains(resp, 'head-flag">Not current quarter</span></h1>', msg_prefix=name)
         self.assertEqual(self.client.get(reverse("master:lines")).context["qp"]["next"], reverse("master:lines"))
         # in the same year it just names the quarter
         other_q = 1 if cur[1] != 1 else 2
@@ -449,7 +451,7 @@ class PageTests(TestCase):
         self.assertEqual((resp.context["year"], resp.context["q"]), (2026, 3))
         self.assertEqual([r.line.row_id for r in resp.context["results"]], ["R0001"])
         self.assertContains(resp, 'id="line-R0001"')
-        self.assertContains(resp, "Master data</h1>")
+        self.assertContains(resp, "<h1>Master data")
         self.assertContains(resp, "Rebate Portal")
 
 
@@ -1078,7 +1080,8 @@ class QuarterTrackerTests(TestCase):
         self.assertEqual(url, "/tracker/")
         self.assertRedirects(self.client.get("/quarter/?year=2026&q=3"), "/tracker/?year=2026&q=3")
         page = self.client.get(url + "?year=2026&q=3")
-        self.assertContains(page, "<h1>Tracker · 2026 Q3</h1>", html=True)
+        # the quarter is in the header; the title only flags a quarter that isn't the current one
+        self.assertContains(page, '<h1>Tracker<span class="pill warn head-flag">Not current quarter</span></h1>', html=True)
         self.assertNotContains(page, "Quarter set-up")
         rows = lambda **p: [r["platform"].name for r in self.client.get(url, {"year": 2026, "q": 3, **p}).context["rows"]]
         self.assertEqual(rows(platform=self.nw.pk), ["Netwealth"])

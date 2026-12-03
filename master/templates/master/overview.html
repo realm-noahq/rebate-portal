@@ -4,8 +4,7 @@
 {% url 'master:quarter' as tracker_url %}{% url 'master:rates' as rates_url %}
 <div class="page-head">
   <div>
-    <h1>Home</h1>
-    {% if not is_current %}<p class="sub"><span class="pill warn">Not current quarter</span></p>{% endif %}
+    <h1>Home{% if not is_current %}<span class="pill warn head-flag">Not current quarter</span>{% endif %}</h1>
     <p class="countdown">{{ countdown.days }} day{{ countdown.days|pluralize }} until {{ countdown.label }}</p>
   </div>
 </div>

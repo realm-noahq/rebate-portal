@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Rates</h1>
+    <h1>Rates{% if not is_current %}<span class="pill warn head-flag">Not current quarter</span>{% endif %}</h1>
     <p class="sub">Rate changes, the rate card and lines by platform.</p>
   </div>
 </div>

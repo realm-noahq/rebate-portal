@@ -206,8 +206,7 @@ td.jump .btn + .btn { margin-left: 6px; }
 /* Overview headline boxes and next-quarter countdown */
 .kpi .m { color: var(--muted); font-size: 12px; margin-top: 2px; opacity: .85; }
 .kpi.good .n { color: var(--ok); }
-.countdown { display: inline-block; margin: 4px 0 0; padding: 4px 12px; border-radius: 99px;
-  background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 700; }
+.countdown { display: block; margin: 2px 0 0; color: var(--warn); font-size: 13px; font-weight: 600; }
 form.filters.busy { opacity: .6; pointer-events: none; transition: opacity .15s; }  /* while a filter reloads the page */
 
 /* ---- Tracker: row status colours (change them here) ---- */
@@ -449,3 +448,10 @@ a.st-pill.st-eye_check { background: var(--st-check); border-color: var(--st-che
   font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }   /* same orange as the outline */
 .qp-now:hover { background: #f8c471; border-color: #f8c471; }
 @media (max-width: 760px) { .quarter-pick .qp-label { display: none; } }
+
+/* Page titles: the "Not current quarter" tag sits beside the title, and the lines under a title are plain text,
+   so everything in the heading starts at the same left edge */
+h1 .head-flag { font-size: 12px; font-weight: 600; vertical-align: middle; margin-left: 10px; position: relative; top: -2px; }
+.head-meta { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.head-meta b { color: var(--text); }
+.head-meta .exc-text { color: var(--warn); }

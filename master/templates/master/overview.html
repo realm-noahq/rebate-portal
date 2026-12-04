@@ -39,7 +39,7 @@
       <div class="big-bar" title="{{ t_complete }} of {{ t_total }} rows complete"><i style="width: {{ t_pct }}%"></i></div>
       <p class="progress-line"><b>{{ t_complete }} of {{ t_total }}</b> Tracker rows complete ({{ t_pct }}%){% if t_amount %} · <b>${{ t_amount|money }}</b> entered{% endif %}</p>
       <p class="status-chips">{% for code, label, n in t_status %}{% if n and code != "complete" %}
-        <a class="pill st-pill st-{{ code }}" href="{{ tracker_url }}?status={{ code }}&amp;{{ period_qs }}">{{ n }} {{ label|lower }}</a>{% endif %}{% endfor %}</p>
+        <a class="pill st-pill st-{{ code }}" href="{{ tracker_url }}?status={{ code }}&amp;{{ period_qs }}"{% if code == "na" %} title="Nothing to pay this quarter; not counted in the rows to complete"{% endif %}>{{ n }} {% if code == "na" %}{{ label }}{% else %}{{ label|lower }}{% endif %}</a>{% endif %}{% endfor %}</p>
     </div>
     <div>
       <h3 class="sub-title">Pending eye check <span class="pill {% if eye_check %}warn{% else %}ok{% endif %}">{{ eye_check|length|default:"none" }}</span></h3>

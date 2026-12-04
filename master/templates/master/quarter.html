@@ -8,6 +8,12 @@
       live in the quarter; rate at quarter end. Click a row for its lines, progress and note.</p>
   </div>
   <div class="row-actions">
+    {# pick the quarter's workbook: its Dashboard is checked and the changes shown before anything is saved #}
+    <form method="post" action="{% url 'master:import_dashboard' %}" enctype="multipart/form-data" class="import-form">
+      {% csrf_token %}
+      <label class="btn ghost" title="Pick the {{ year }} Q{{ q }} workbook (saved in Excel). Its Dashboard is checked and you see every change before anything is saved.">Import Dashboard
+        <input type="file" name="file" accept=".xlsx,.xlsm" hidden onchange="this.form.classList.add('busy'); this.form.submit()"></label>
+    </form>
     <a class="btn ghost" href="?year={{ year }}&amp;q={{ q }}&amp;format=xlsx" title="Every row in {{ year }} Q{{ q }}, in the tracker's Dashboard columns">Download Excel</a>
   </div>
 </div>

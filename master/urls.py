@@ -19,5 +19,6 @@ urlpatterns = [
     path("checks/", views.checks, name="checks"),
     path("tracker/", views.quarter, name="quarter"),
     path("tracker/row/", views.quarter_row, name="quarter_row"),
+    path("tracker/import/", views.import_dashboard, name="import_dashboard"),
     path("quarter/", RedirectView.as_view(pattern_name="master:quarter", query_string=True)),   # old address
 ]

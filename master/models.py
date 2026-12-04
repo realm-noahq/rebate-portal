@@ -398,9 +398,9 @@ class TrackerRow(models.Model):
 
     Only rows someone has touched are stored; any other row is "Not yet start"."""
 
-    NOT_STARTED, IN_PROGRESS, EYE_CHECK, COMPLETE = "not_started", "in_progress", "eye_check", "complete"
+    NOT_STARTED, IN_PROGRESS, EYE_CHECK, COMPLETE, NA = "not_started", "in_progress", "eye_check", "complete", "na"
     STATUSES = [(NOT_STARTED, "Not yet start"), (IN_PROGRESS, "In progress"), (EYE_CHECK, "Pending eye check"),
-                (COMPLETE, "Complete")]
+                (COMPLETE, "Completed"), (NA, "N/A")]   # N/A: nothing to pay this quarter, as on the workbook
 
     year = models.PositiveSmallIntegerField()
     quarter = models.PositiveSmallIntegerField()

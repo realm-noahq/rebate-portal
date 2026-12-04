@@ -22,6 +22,13 @@ def money(amount):
 
 
 @register.filter
+def money_str(amount):
+    """'1406.95' (an amount kept as text, e.g. in the session) -> '1,406.95'; None or '' -> ''."""
+    from decimal import Decimal
+    return "" if amount in (None, "") else f"{Decimal(amount):,.2f}"
+
+
+@register.filter
 def index(seq, i):
     """seq|index:n -> seq[n]"""
     try:

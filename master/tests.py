@@ -1025,7 +1025,7 @@ class QuarterTrackerTests(TestCase):
         self.post(action="note", note="Paid")
         wb = load_workbook(BytesIO(self.client.get(reverse("master:quarter") + "?year=2026&q=3&format=xlsx").content))
         rows = {r[3]: r for r in wb["Dashboard"].iter_rows(min_row=2, values_only=True)}
-        self.assertEqual(rows["Hub"][6], "Complete")
+        self.assertEqual(rows["Hub"][6], "Completed")
         self.assertIn("Paid", rows["Hub"][8])
         self.assertIn("Rate change in quarter", rows["Hub"][8])
         self.assertEqual(rows["Netwealth"][6], "Not yet start")
@@ -1119,6 +1119,215 @@ class QuarterTrackerTests(TestCase):
         # the count at the right of the filter bar: rows shown, of all rows in the quarter
         self.assertContains(page, '1 of 2 rows')
         self.assertContains(self.client.get(url, {"year": 2026, "q": 3}), '>2 rows<')
+
+
+class DashboardImportTests(TestCase):
+    """Import Dashboard on the Tracker: checks, the review, and what's saved (status, amount, Progress entry)."""
+
+    HEAD = ["Fund", "APIR code", "Quarter end", "Platform", "Group", "Rebate rate (%)", "Rate mismatches", "Status",
+            "Rebate Amount ", "Note"]
+
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def setUp(self):
+        self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})     # pick 2026 Q3
+
+    def book(self, rows, head=None, sheet="Dashboard", name="Rebate Tracker Q3 2026.xlsx"):
+        from io import BytesIO
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = sheet
+        ws.append(head or self.HEAD)
+        for r in rows:
+            ws.append(r)
+        buf = BytesIO()
+        wb.save(buf)
+        return SimpleUploadedFile(name, buf.getvalue())
+
+    def upload(self, rows, **kw):
+        return self.client.post(reverse("master:import_dashboard"), {"file": self.book(rows, **kw)})
+
+    def row(self, platform="Hub", status="Completed", amount=1234.5, note="", rate=0.0004, group="Evidentia",
+            end=date(2026, 9, 30), mismatches="N/A"):
+        return ["STIF", "OMF3725AU", end, platform, group, rate, mismatches, status, amount, note]
+
+    def review(self):
+        return self.client.get(reverse("master:import_dashboard")).context["rep"]
+
+    def test_review_then_import_writes_status_amount_and_progress(self):
+        from .models import TrackerRow
+        resp = self.upload([self.row(note="Account paid on 12/11"),
+                            self.row("Netwealth", "WIP", None, rate=0.0009, mismatches=3),
+                            self.row("Nowhere"), self.row(end=date(2026, 6, 30))])
+        self.assertRedirects(resp, reverse("master:import_dashboard"))
+        page = self.client.get(reverse("master:import_dashboard"))
+        rep = page.context["rep"]
+        self.assertEqual((rep["read"], len(rep["changes"]), rep["unchanged"]), (2, 2, 0))
+        self.assertEqual([p["msg"][:20] for p in rep["problems"]], ['Platform "Nowhere" i'])
+        self.assertIn("Rows for 2026 Q2 were left out", rep["warnings"][0])
+        self.assertContains(page, 'value="Account paid on 12/11"')
+        self.assertContains(page, "Workbook rate 9 bps")
+        self.assertContains(page, "3 rate mismatches on the platform tab")
+        self.assertContains(page, "Import 2 rows")
+        self.assertFalse(TrackerRow.objects.exists())          # nothing saved before the user confirms
+        self.assertContains(page, "\" required placeholder", count=2)   # a note on every row
+        self.assertNotContains(page, 'name="take"')            # no unticking: the whole Dashboard goes in
+        hub, nw = rep["changes"]
+        # a blank note stops the import; the notes typed are kept
+        resp = self.client.post(reverse("master:import_dashboard"), {
+            "action": "apply", "note-" + hub["key"]: "Paid on 12/11", "note-" + nw["key"]: "  "})
+        self.assertRedirects(resp, reverse("master:import_dashboard"), fetch_redirect_response=False)
+        self.assertIn("Write a Progress note for every row – 1 row has none", str(list(resp.wsgi_request._messages)))
+        self.assertFalse(TrackerRow.objects.exists())
+        page = self.client.get(reverse("master:import_dashboard"))
+        self.assertContains(page, 'value="Paid on 12/11"')
+        self.assertContains(page, 'class="missing"', count=1)
+        resp = self.client.post(reverse("master:import_dashboard"), {
+            "action": "apply", "note-" + hub["key"]: "Paid on 12/11", "note-" + nw["key"]: "Platform tab half done"})
+        self.assertRedirects(resp, reverse("master:quarter") + "?year=2026&q=3", fetch_redirect_response=False)
+        t = TrackerRow.objects.get(platform=self.hub)
+        self.assertEqual((t.status, t.amount), (TrackerRow.COMPLETE, D("1234.50")))
+        self.assertEqual(t.progress.get().text,
+                         "Imported data - Not yet start -> Completed, no amount -> $1,234.50\nNote: Paid on 12/11")
+        self.assertEqual(t.history.first().history_change_reason, "Imported data (Rebate Tracker Q3 2026.xlsx)")
+        t = TrackerRow.objects.get(platform=self.nw)
+        self.assertEqual((t.status, t.amount), (TrackerRow.IN_PROGRESS, None))
+        self.assertEqual(t.progress.get().text,
+                         "Imported data - Not yet start -> In progress\nNote: Platform tab half done")
+        self.assertIsNone(self.client.session.get("dashboard_import"))
+        # the same file again changes nothing; a new amount is just the amount
+        self.upload([self.row(), self.row("Netwealth", "WIP", None)])
+        rep = self.review()
+        self.assertEqual((len(rep["changes"]), rep["unchanged"]), (0, 2))
+        self.upload([self.row(amount=1300), self.row("Netwealth", "WIP", None)])
+        (c,) = self.review()["changes"]
+        self.client.post(reverse("master:import_dashboard"), {"action": "apply", "note-" + c["key"]: "Adjusted"})
+        self.assertEqual(TrackerRow.objects.get(platform=self.hub).progress.first().text,
+                         "Imported data - $1,234.50 -> $1,300.00\nNote: Adjusted")
+
+    def test_every_change_is_imported_and_cancel_changes_nothing(self):
+        from .models import TrackerRow
+        self.upload([self.row(), self.row("Netwealth", "N/A", 0)])
+        hub, nw = self.review()["changes"]
+        self.assertEqual(nw["new_label"], "N/A")
+        self.client.post(reverse("master:import_dashboard"), {"action": "cancel"})
+        self.assertFalse(TrackerRow.objects.exists())
+        self.assertRedirects(self.client.get(reverse("master:import_dashboard")), reverse("master:quarter"),
+                             fetch_redirect_response=False)
+        self.upload([self.row(), self.row("Netwealth", "N/A", 0)])
+        hub, nw = self.review()["changes"]
+        self.client.post(reverse("master:import_dashboard"), {      # an old "take" list is ignored
+            "action": "apply", "take": [nw["key"]], "note-" + hub["key"]: "Paid", "note-" + nw["key"]: "No holdings"})
+        self.assertEqual(sorted(TrackerRow.objects.values_list("platform__name", "status", "amount")),
+                         [("Hub", TrackerRow.COMPLETE, D("1234.50")), ("Netwealth", TrackerRow.NA, None)])     # 0 is no amount
+
+    def test_a_zero_amount_is_no_amount(self):
+        from .models import TrackerRow
+        TrackerRow.objects.create(year=2026, quarter=3, platform=self.nw, fund=self.stif, group=self.evi,
+                                  amount=D("500.00"))
+        self.upload([self.row(amount=0), self.row("Netwealth", "N/A", "0.00")])
+        hub, nw = self.review()["changes"]
+        self.assertEqual((hub["old_amount"], hub["new_amount"]), (None, None))      # not $0.00
+        self.assertEqual((nw["new_amount"], nw["amount_kept"]), ("500.00", True))   # the Tracker's amount is kept
+        self.client.post(reverse("master:import_dashboard"), {
+            "action": "apply", "note-" + hub["key"]: "Done", "note-" + nw["key"]: "No holdings"})
+        self.assertIsNone(TrackerRow.objects.get(platform=self.hub).amount)
+        self.assertEqual(TrackerRow.objects.get(platform=self.hub).progress.get().text,
+                         "Imported data - Not yet start -> Completed" + chr(10) + "Note: Done")
+
+    def test_tracker_rows_not_on_the_dashboard_become_na(self):
+        from .models import TrackerRow
+        TrackerRow.objects.create(year=2026, quarter=3, platform=self.nw, fund=self.stif, group=self.evi,
+                                  status=TrackerRow.IN_PROGRESS, amount=D("12.00"))
+        self.upload([self.row()])                             # Netwealth isn't on the Dashboard
+        page = self.client.get(reverse("master:import_dashboard"))
+        rep = page.context["rep"]
+        hub, nw = rep["changes"]
+        self.assertEqual((nw["platform"], nw["old_label"], nw["new_label"], nw["not_on_dashboard"], nw["note"]),
+                         ("Netwealth", "In progress", "N/A", True, ""))
+        self.assertEqual(rep["n_not_on"], 1)
+        self.assertContains(page, "1 not on the Dashboard")
+        self.client.post(reverse("master:import_dashboard"), {
+            "action": "apply", "note-" + hub["key"]: "Paid", "note-" + nw["key"]: "No holdings on the statement"})
+        t = TrackerRow.objects.get(platform=self.nw)
+        self.assertEqual((t.status, t.amount), (TrackerRow.NA, D("12.00")))
+        self.assertEqual(t.progress.get().text,
+                         "Imported data - In progress -> N/A" + chr(10) + "Note: No holdings on the statement")
+        # imported again: already N/A, so nothing to change
+        self.upload([self.row()])
+        self.assertEqual(self.review()["changes"], [])
+
+    def test_rows_not_imported_fold_away_above_the_changes(self):
+        self.upload([self.row(), self.row("Netwealth"), self.row("Nowhere")])
+        page = self.client.get(reverse("master:import_dashboard"))
+        rep = page.context["rep"]
+        self.assertEqual([c["platform"] for c in rep["changes"]], ["Hub", "Netwealth"])
+        html = page.content.decode()
+        self.assertIn('<details class="panel" id="not-imported">', html)
+        self.assertLess(html.index('id="not-imported"'), html.index('id="imp-form"'))
+        self.assertIn("1 not imported", html)
+
+    def test_files_that_cannot_be_imported(self):
+        def error(resp):
+            self.assertRedirects(resp, reverse("master:quarter"), fetch_redirect_response=False)
+            self.assertIsNone(self.client.session.get("dashboard_import"))
+            return " ".join(str(m) for m in resp.wsgi_request._messages)
+        self.assertIn("This Dashboard is for 2026 Q2, but the quarter picked is 2026 Q3",
+                      error(self.upload([self.row(end=date(2026, 6, 30))])))
+        self.assertIn("no Dashboard sheet", error(self.upload([self.row()], sheet="Sheet1")))
+        self.assertIn("missing the column Status",
+                      error(self.upload([["Hub"]], head=["Platform", "APIR code", "Group", "Rebate Amount"])))
+        f = self.row()
+        f[8] = "=1+1"                                          # a formula Excel never worked out
+        self.assertIn("Open the workbook in Excel, save it", error(self.upload([f])))
+        self.assertIn("isn't an Excel workbook", error(self.client.post(
+            reverse("master:import_dashboard"), {"file": SimpleUploadedFile("x.csv", b"a,b")})))
+
+    def test_row_problems_leave_just_those_rows_out(self):
+        self.upload([self.row(), self.row(amount=99), self.row("Netwealth", "Paid"),
+                     self.row("Netwealth", amount="lots"), self.row(group="Nobody")])
+        rep = self.review()
+        msgs = " | ".join(p["msg"] for p in rep["problems"])
+        self.assertIn("also on Dashboard row 2; neither is imported", msgs)
+        self.assertIn('Status "Paid" isn\'t one the Tracker knows', msgs)
+        self.assertIn('Rebate Amount "lots" isn\'t a number', msgs)
+        self.assertIn('Rebate group "Nobody" isn\'t one the portal knows', msgs)
+        self.assertEqual(rep["changes"], [])
+        self.assertEqual(rep["missing"], [])     # both rows are on the Dashboard, just not importable
+
+    def test_rows_with_no_tracker_row_say_why_and_link_to_the_fix(self):
+        lonsec = RebateGroup.objects.create(name="Lonsec")
+        genium = RebateGroup.objects.create(name="Genium")
+        RebateLine.objects.create(row_id="R0665", fund=self.stif, platform=self.nw, group=genium,
+                                  start_date=date(2025, 7, 1), end_date=date(2025, 7, 1))
+        self.upload([self.row(group="Lonsec"), self.row("Netwealth", group="Genium")])
+        page = self.client.get(reverse("master:import_dashboard"))
+        none, ended = page.context["rep"]["problems"]
+        self.assertEqual(none["msg"], "Hub · STIF · Lonsec has no master line in Portfolio coverage, so the 2026 Q3 "
+                                      "Tracker has no row for it. If the rebate is real, add its line, then import again.")
+        self.assertIn(f"platform={self.hub.pk}&fund={self.stif.pk}&group={lonsec.pk}", none["url"])
+        self.assertTrue(none["url"].startswith(reverse("master:add_lines")))
+        self.assertEqual(ended["msg"], "Netwealth · STIF · Genium isn't on the 2026 Q3 Tracker: its master line is not "
+                                       "in force in the quarter (R0665 ended 01/07/2025). If it should be, correct the "
+                                       "line in Portfolio coverage, then import again.")
+        self.assertTrue(ended["url"].startswith(reverse("master:lines") + f"?platform={self.nw.pk}"))
+        self.assertContains(page, "Add the line →")
+        self.assertContains(page, "Open its lines →")
+
+    def test_na_status_is_left_out_of_home_progress(self):
+        from .models import TrackerRow
+        TrackerRow.objects.create(year=2026, quarter=3, platform=self.hub, fund=self.stif, group=self.evi,
+                                  status=TrackerRow.NA)
+        TrackerRow.objects.create(year=2026, quarter=3, platform=self.nw, fund=self.stif, group=self.evi,
+                                  status=TrackerRow.COMPLETE)
+        c = self.client.get(reverse("master:overview")).context
+        self.assertEqual((c["t_complete"], c["t_total"], c["t_pct"], c["t_na"]), (1, 1, 100, 1))
+        page = self.client.get(reverse("master:quarter"))
+        self.assertContains(page, '<option value="na" selected>N/A</option>')
+        self.assertContains(page, "Import Dashboard")
 
 
 class AddLinesTests(TestCase):

@@ -122,6 +122,7 @@ def overview(request):
     _with_tracking(year, q, t_rows)
     tracker_url = reverse("master:quarter")
     t_counts = Counter(r["status"] for r in t_rows)
+    t_todo = len(t_rows) - t_counts[TrackerRow.NA]
     t_amount = sum((r["amount"] for r in t_rows if r["amount"] is not None), Decimal("0"))
     eye_check = [{"row": r, "url": f"{tracker_url}?" + urlencode(
                     {"platform": r["platform"].id, "fund": r["fund"].id, "group": r["group"].id if r["group"] else "",
@@ -180,9 +181,10 @@ def overview(request):
 
     return render(request, "master/overview.html", {
         **period, "countdown": _next_quarter_countdown(),
-        "t_total": len(t_rows), "t_amount": t_amount, "eye_check": eye_check,
+        # N/A rows (nothing to pay this quarter) are left out of the count of rows to complete
+        "t_total": t_todo, "t_amount": t_amount, "eye_check": eye_check, "t_na": t_counts[TrackerRow.NA],
         "t_complete": t_counts[TrackerRow.COMPLETE], "t_eye": t_counts[TrackerRow.EYE_CHECK],
-        "t_pct": round(100 * t_counts[TrackerRow.COMPLETE] / len(t_rows)) if t_rows else 0,
+        "t_pct": round(100 * t_counts[TrackerRow.COMPLETE] / t_todo) if t_todo else 0,
         "t_status": [(code, label, t_counts[code]) for code, label in TrackerRow.STATUSES],
         "open_changes": open_changes, "n_due": sum(c.due for c in open_changes),
         "in_quarter": in_quarter, "increases": moves["ok"], "decreases": moves["warn"],
@@ -950,6 +952,120 @@ def quarter_row(request):
                              "amount": money(row["amount"]),
                              "html": _tracker_html(request, year, q, row)})
     return HttpResponse(_tracker_html(request, year, q, row))
+
+
+IMPORT_KEY = "dashboard_import"     # the checked Dashboard waiting for the user to confirm, in the session
+
+
+def _row_label(r):
+    return {"platform": r["platform"].name, "fund": r["fund"].short_name or r["fund"].code, "apir": r["fund"].code,
+            "group": r["group"].name if r["group"] else "–"}
+
+
+def _problem_link(x, year, q):
+    """A Dashboard row that couldn't be imported, with a link to where it's fixed when there is one."""
+    if x.get("fix") == "add":
+        pid, fid, gid = x["ids"]
+        x["url"] = reverse("master:add_lines") + "?" + urlencode(
+            {"platform": pid, "fund": fid, "group": gid or "", "next": reverse("master:quarter")})
+        x["url_label"] = "Add the line"
+    elif x.get("fix") == "lines":
+        pid, fid, gid = x["ids"]
+        x["url"] = reverse("master:lines") + "?" + urlencode(
+            {"platform": pid, "fund": fid, "group": gid or "", "status": "", "year": year, "q": q})
+        x["url_label"] = "Open its lines"
+    return x
+
+
+def _import_report(res, filename, year, q):
+    """What read_dashboard found, as plain values the session can keep until the user confirms."""
+    return {
+        "file": filename, "year": year, "q": q, "read": res["read"], "unchanged": res["unchanged"],
+        "changes": [{**_row_label(c["r"]), "key": c["key"],
+                     "ids": [c["r"]["platform"].id, c["r"]["fund"].id, c["r"]["group"].id if c["r"]["group"] else None],
+                     "old_status": c["old_status"], "new_status": c["new_status"],
+                     "old_label": c["old_label"], "new_label": c["new_label"], "status_raw": c["status_raw"],
+                     "old_amount": None if c["old_amount"] is None else str(c["old_amount"]),
+                     "new_amount": None if c["new_amount"] is None else str(c["new_amount"]),
+                     "amount_kept": c["amount_kept"], "note": c["note"], "warn": c["warn"],
+                     "not_on_dashboard": c.get("not_on_dashboard", False)} for c in res["changes"]],
+        "n_not_on": sum(1 for c in res["changes"] if c.get("not_on_dashboard")),
+        "problems": [_problem_link(x, year, q) for x in res["problems"]], "warnings": res["warnings"],
+        "flagged": [{**_row_label(x["r"]), "warn": x["warn"]} for x in res["flagged"]],
+        "missing": [_row_label(r) for r in res["missing"]],
+    }
+
+
+@login_required
+def import_dashboard(request):
+    """Import a quarter workbook's Dashboard into the Tracker: upload (POST file) -> checks and the changes it would
+    make (GET) -> the user writes a Progress note for each change -> apply (POST action=apply) or cancel.
+    The whole Dashboard is imported every time: every change listed is taken (rows that can't be imported are
+    listed apart and left out), each with its status, amount and a Progress entry saying what changed."""
+    from .dashboard_import import DashboardError, progress_text, read_dashboard
+    period = _period(request)
+    year, q = period["year"], period["q"]
+    tracker = reverse("master:quarter")
+    if request.method == "POST" and "file" in request.FILES:
+        up = request.FILES["file"]
+        if not up.name.lower().endswith((".xlsx", ".xlsm")):
+            messages.error(request, f"{up.name} isn't an Excel workbook (.xlsx or .xlsm).")
+            return redirect(tracker)
+        _, _, rows = _quarter_rows(year, q)
+        _with_tracking(year, q, rows)
+        try:
+            res = read_dashboard(up.read(), year, q, rows, Platform.objects.all(), Fund.objects.all(),
+                                 RebateGroup.objects.all())
+        except DashboardError as e:
+            messages.error(request, f"{up.name}: {e}")
+            return redirect(tracker)
+        request.session[IMPORT_KEY] = _import_report(res, up.name, year, q)
+        return redirect("master:import_dashboard")
+
+    rep = request.session.get(IMPORT_KEY)
+    if not rep:
+        return redirect(tracker)
+    back = f"{tracker}?year={rep['year']}&q={rep['q']}"
+    if request.method == "POST":
+        if request.POST.get("action") != "apply":
+            request.session.pop(IMPORT_KEY, None)
+            messages.info(request, "Import cancelled – nothing was changed.")
+            return redirect(back)
+        # the whole Dashboard goes in: every change listed, each with the user's Progress note
+        notes = {c["key"]: request.POST.get("note-" + c["key"], "").strip() for c in rep["changes"]}
+        blank = sum(1 for n in notes.values() if not n)
+        if blank:
+            for c in rep["changes"]:
+                c["note"], c["note_missing"] = notes[c["key"]], not notes[c["key"]]
+            request.session[IMPORT_KEY] = rep
+            messages.error(request, f"Write a Progress note for every row – {blank} row{'s' if blank != 1 else ''} "
+                                    f"{'have' if blank != 1 else 'has'} none. Nothing was imported yet.")
+            return redirect("master:import_dashboard")
+        done = 0
+        with transaction.atomic():
+            for c in rep["changes"]:
+                pid, fid, gid = c["ids"]
+                t, _ = TrackerRow.objects.get_or_create(year=rep["year"], quarter=rep["q"], platform_id=pid,
+                                                        fund_id=fid, group_id=gid)
+                new_amount = None if c["new_amount"] is None else Decimal(c["new_amount"])
+                if t.status == c["new_status"] and t.amount == new_amount:
+                    continue          # already like this (changed on the Tracker since the file was checked)
+                old_status, old_amount = t.status, t.amount
+                t.status, t.amount = c["new_status"], new_amount
+                t._change_reason = f"Imported data ({rep['file']})"
+                t.save()
+                ProgressNote.objects.create(
+                    row=t, created_by=request.user.get_username(),
+                    text=progress_text(old_status, t.status, old_amount, t.amount, notes[c["key"]]))
+                done += 1
+        request.session.pop(IMPORT_KEY, None)
+        if done:
+            messages.success(request, f"Imported {done} row{'s' if done != 1 else ''} from {rep['file']} into "
+                                      f"{rep['year']} Q{rep['q']}. Each has a Progress entry saying what changed.")
+        else:
+            messages.info(request, "Nothing was imported – the rows were already up to date.")
+        return redirect(back)
+    return render(request, "master/import_dashboard.html", {**period, "rep": rep})
 
 
 @login_required

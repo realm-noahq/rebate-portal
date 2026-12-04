@@ -1,0 +1,90 @@
+{% extends "master/base.html" %}{% load rebate %}
+{% block title %}Import Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Import Dashboard – {{ rep.year }} Q{{ rep.q }}</h1>
+    <p class="sub">{{ rep.file }} · {{ rep.read }} row{{ rep.read|pluralize }} matched to the Tracker ·
+      {{ rep.changes|length }} to change · {{ rep.unchanged }} already the same{% if rep.n_not_on %} ·
+      {{ rep.n_not_on }} not on the Dashboard{% endif %}{% if rep.problems %} ·
+      {{ rep.problems|length }} not imported{% endif %}</p>
+  </div>
+  <div class="row-actions"><a class="btn ghost" href="{% url 'master:quarter' %}?year={{ rep.year }}&amp;q={{ rep.q }}">← Back to Tracker</a></div>
+</div>
+
+{% if rep.year != year or rep.q != q %}
+<p class="msg warning">This import is for {{ rep.year }} Q{{ rep.q }}, which is not the quarter picked at the top ({{ year }} Q{{ q }}). It still goes into {{ rep.year }} Q{{ rep.q }}.</p>
+{% endif %}
+
+{% if rep.problems or rep.warnings %}
+<details class="panel" id="not-imported">
+  <summary><b>Not imported</b> <span class="pill {% if rep.problems %}err{% else %}ok{% endif %}">{{ rep.problems|length|default:"none" }}</span>
+    <span class="muted">Dashboard rows left out of this import – they aren't in the changes below</span></summary>
+  {% for w in rep.warnings %}<p class="sub">{{ w }}</p>{% endfor %}
+  {% if rep.problems %}
+  <p class="sub">Fix them in the workbook (or the portal); the next import of the Dashboard picks them up.</p>
+  <ul class="imp-list">{% for p in rep.problems %}<li><b>Row {{ p.row }}</b> ({{ p.label }}): {{ p.msg }}{% if p.url %} <a href="{{ p.url }}">{{ p.url_label }} →</a>{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+</details>
+{% endif %}
+
+<form method="post" class="panel" id="imp-form">
+  {% csrf_token %}
+  <h2>Changes to the Tracker <span class="pill {% if rep.changes %}warn{% else %}ok{% endif %}">{{ rep.changes|length|default:"none" }}</span></h2>
+  {% if rep.changes %}
+  <p class="sub">Every row below is imported. Each gets a Progress entry, e.g.
+    “Imported data - In progress -> Completed, $0.00 -> $1,234.56”, with your note below it.
+    A note is required on every row; it starts as the Dashboard's Note, if there is one.
+    {% if rep.n_not_on %}Tracker rows the Dashboard leaves out have nothing to pay this quarter, so they become N/A – say why in the note (e.g. no holdings on the statement).{% endif %}</p>
+  <div class="scroll">
+  <table class="imp-table">
+    <thead><tr><th>Platform</th><th>Fund</th><th>Group</th><th>Status</th><th class="num">Amount ($)</th><th>Progress note</th></tr></thead>
+    <tbody>
+    {% for c in rep.changes %}
+      <tr>
+        <td>{{ c.platform }}</td>
+        <td title="{{ c.apir }}">{{ c.fund }}</td>
+        <td>{{ c.group }}</td>
+        <td class="nowrap">{% if c.old_status != c.new_status %}<span class="was">{{ c.old_label }}</span><span class="arrow">→</span>{% endif %}<span class="status-select tag st-{{ c.new_status }}"{% if c.status_raw and c.status_raw != c.new_label %} title="“{{ c.status_raw }}” on the workbook"{% endif %}>{{ c.new_label }}</span>{% if c.not_on_dashboard %}<span class="warn-text">Not on the Dashboard</span>{% endif %}</td>
+        <td class="num nowrap">{% if c.old_amount != c.new_amount %}<span class="was">{% if c.old_amount is None %}–{% else %}{{ c.old_amount|money_str }}{% endif %}</span><span class="arrow">→</span><b>{% if c.new_amount is None %}–{% else %}{{ c.new_amount|money_str }}{% endif %}</b>{% else %}<span class="was" {% if c.amount_kept %}title="No amount on the Dashboard (blank or 0): the Tracker's amount is kept"{% endif %}>{% if c.new_amount is None %}–{% else %}{{ c.new_amount|money_str }}{% endif %}</span>{% endif %}</td>
+        <td><input type="text" name="note-{{ c.key }}" value="{{ c.note }}" required placeholder="Required – the update on this line"
+                   aria-label="Progress note for {{ c.platform }} {{ c.fund }} {{ c.group }}"{% if c.note_missing %} class="missing"{% endif %}>
+          {% for w in c.warn %}<span class="warn-text">⚑ {{ w }}</span>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="sub">Every row on the Dashboard already matches the Tracker{% if rep.problems %}, apart from the rows not imported{% endif %}. Nothing to change.</p>
+  {% endif %}
+  <div class="imp-foot">
+    {% if rep.changes %}<button class="btn" name="action" value="apply">Import {{ rep.changes|length }} row{{ rep.changes|length|pluralize }}</button>
+    <span class="muted" id="imp-left"></span>{% endif %}
+    <button class="btn ghost" name="action" value="cancel" formnovalidate>{% if rep.changes %}Cancel{% else %}Done{% endif %}</button>
+  </div>
+</form>
+
+{% if rep.flagged %}
+<details class="panel sub-details-panel">
+  <summary><b>Worth checking</b> <span class="pill warn">{{ rep.flagged|length }}</span> <span class="muted">rate differences and mismatches the Dashboard shows</span></summary>
+  <ul class="imp-list">{% for x in rep.flagged %}<li>{{ x.platform }} · {{ x.fund }} · {{ x.group }}: {{ x.warn|join:"; " }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+
+<script>
+(function () {
+  // how many notes are still blank, next to the Import button
+  const notes = [...document.querySelectorAll('#imp-form input[name^="note-"]')];
+  const left = document.getElementById('imp-left');
+  function sync() {
+    const n = notes.filter(i => !i.value.trim()).length;
+    notes.forEach(i => { if (i.value.trim()) i.classList.remove('missing'); });
+    if (left) left.textContent = n ? n + ' note' + (n === 1 ? '' : 's') + ' still to write' : '';
+  }
+  notes.forEach(i => i.addEventListener('input', sync));
+  sync();
+})();
+</script>
+{% endblock %}

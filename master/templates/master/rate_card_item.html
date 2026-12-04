@@ -44,7 +44,7 @@
   <div class="panel-head">
     <h2>Lines covered</h2>
     <span class="muted">{{ counts.Active }} active{% if counts|index:"Not started" %} · {{ counts|index:"Not started" }} not started{% endif %}{% if counts.Removed %} · {{ counts.Removed }} removed{% endif %}{% if counts.Planned %} · {{ counts.Planned }} planned{% endif %}</span>
-    <a class="btn ghost small head-link" href="{{ lines_url }}">Open in Master data</a>
+    <a class="btn ghost small head-link" href="{{ lines_url }}">Open in Portfolio coverage</a>
   </div>
   {% for p in platforms %}
   <details class="sub-details" {% if p.live %}open{% endif %}>

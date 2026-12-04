@@ -1,5 +1,5 @@
 /* Scrolling tables: the scroll bar starts below the header row, not beside it.
-   The header's height is measured (one line on the Tracker, two on Master data) and given to the scroll bar's
+   The header's height is measured (one line on the Tracker, two on Portfolio coverage) and given to the scroll bar's
    track as a top margin through --head-h (see .scroll::-webkit-scrollbar-track in app.css). */
 (function () {
   function fit(box) {

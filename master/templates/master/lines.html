@@ -1,12 +1,13 @@
 {% extends "master/base.html" %}{% load rebate %}
-{% block title %}Master data{% endblock %}
+{% block title %}Portfolio coverage{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Master data{% if not is_current %}<span class="pill warn head-flag">Not current quarter</span>{% endif %}</h1>
-    <p class="sub">{{ results|length }} line{{ results|length|pluralize }}</p>
+    <h1>Portfolio coverage{% if not is_current %}<span class="pill warn head-flag">Not current quarter</span>{% endif %}</h1>
+    <p class="sub">{{ results|length }} line{{ results|length|pluralize }}{% if sections %} on {{ sections|length }} platform{{ sections|length|pluralize }}{% endif %}</p>
   </div>
   <div class="row-actions">
+    {% if sections|length > 1 %}<button type="button" class="btn ghost" id="fold-all" data-open="{% if open_all %}1{% endif %}">{% if open_all %}Collapse all{% else %}Expand all{% endif %}</button>{% endif %}
     <a class="btn ghost" href="?{{ querystring }}{% if querystring %}&{% endif %}format=xlsx">Download Excel</a>
     <a class="btn" href="{% url 'master:add_lines' %}?next={{ request.get_full_path|urlencode }}" title="Type a line in, add more rows, or paste rows from Excel">Add lines</a>
   </div>
@@ -29,28 +30,69 @@
   {% if filtered %}<a class="clear-filters" href="{% url 'master:lines' %}" title="Back to all active lines">&times; Clear filters</a>{% endif %}
 </form>
 
-<div class="scroll">
-<table>
-  <thead><tr><th>Row ID</th><th>Platform</th><th>Fund</th><th>Group</th><th>Portfolio / client</th><th>Code</th>
-    <th>Start</th><th>End</th><th>Status</th><th class="num">Rate (bps)</th></tr></thead>
-  <tbody>
-  {% for r in results %}
-    <tr id="line-{{ r.line.row_id }}">
-      <td><a href="{% url 'admin:master_rebateline_change' r.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ r.line.row_id }}</a></td>
-      <td>{{ r.line.platform.name }}</td>
-      <td>{{ r.line.fund.short_name|default:r.line.fund.code }}</td>
-      <td>{% if r.line.rate_card_id %}<a href="{% url 'master:rate_card_item' r.line.rate_card_id %}" title="Rate card: its rates and every line it covers">{{ r.line.group }}</a>{% else %}{{ r.line.group|default:"–" }}{% endif %}</td>
-      <td>{{ r.line.managed_portfolio|default:r.line.dealer_group }}</td>
-      <td class="muted">{{ r.line.portfolio_code }}</td>
-      <td>{{ r.line.start_date|date:"d/m/Y" }}</td>
-      <td>{{ r.line.end_date|date:"d/m/Y" }}</td>
-      <td><span class="pill {% if r.status == 'Active' %}ok{% elif r.status == 'Removed' %}muted{% elif r.status == 'Planned' %}info{% else %}warn{% endif %}">{{ r.status }}</span></td>
-      <td class="num"><b>{% if r.status == 'Planned' %}<span class="muted" title="No rate agreed yet">–</span>{% elif r.applied_rate is not None %}{{ r.applied_rate|bps }}{% else %}<span class="pill err">missing</span>{% endif %}</b></td>
-    </tr>
-  {% empty %}
-    <tr><td colspan="10" class="muted">No lines match.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
+{% for s in sections %}
+<details class="plat-sec" id="plat-{{ s.platform.id }}" data-key="{{ s.platform.id }}" {% if open_all %}open{% endif %}>
+  <summary>
+    <span class="plat-title">{{ s.platform }}</span>
+    <span class="plat-meta">{{ s.rows|length }} line{{ s.rows|length|pluralize }} · {{ s.funds }} fund{{ s.funds|pluralize }} · {{ s.groups }} group{{ s.groups|pluralize }}</span>
+    {% if s.attention %}<span class="pill warn">{{ s.attention }} need{{ s.attention|pluralize:"s," }} attention</span>{% endif %}
+  </summary>
+  <div class="scroll">
+  <table class="cov-table">
+    <colgroup><col class="c-id"><col class="c-fund"><col class="c-group"><col class="c-port"><col class="c-code">
+      <col class="c-date"><col class="c-date"><col class="c-status"><col class="c-rate"></colgroup>
+    <thead><tr><th>Row ID</th><th>Fund</th><th>Group</th><th>Portfolio / client</th><th>Code</th>
+      <th>Start</th><th>End</th><th>Status</th><th class="num">Rate (bps)</th></tr></thead>
+    <tbody>
+    {% for r in s.rows %}
+      <tr id="line-{{ r.line.row_id }}">
+        <td><a href="{% url 'admin:master_rebateline_change' r.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ r.line.row_id }}</a></td>
+        <td>{{ r.line.fund.short_name|default:r.line.fund.code }}</td>
+        <td>{% if r.line.rate_card_id %}<a href="{% url 'master:rate_card_item' r.line.rate_card_id %}" title="Rate card: its rates and every line it covers">{{ r.line.group }}</a>{% else %}{{ r.line.group|default:"–" }}{% endif %}</td>
+        <td>{{ r.line.managed_portfolio|default:r.line.dealer_group }}</td>
+        <td class="muted">{{ r.line.portfolio_code }}</td>
+        <td>{{ r.line.start_date|date:"d/m/Y" }}</td>
+        <td>{{ r.line.end_date|date:"d/m/Y" }}</td>
+        <td><span class="pill {% if r.status == 'Active' %}ok{% elif r.status == 'Removed' %}muted{% elif r.status == 'Planned' %}info{% else %}warn{% endif %}">{{ r.status }}</span></td>
+        <td class="num"><b>{% if r.status == 'Planned' %}<span class="muted" title="No rate agreed yet">–</span>{% elif r.applied_rate is not None %}{{ r.applied_rate|bps }}{% else %}<span class="pill err">missing</span>{% endif %}</b></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% empty %}
+<p class="muted">No lines match.</p>
+{% endfor %}
+
+<script>
+/* Platform sections: open or closed as last left on this page (unless a filter opened them all); a link to a
+   line opens its section. */
+(function () {
+  const secs = [...document.querySelectorAll('details.plat-sec')];
+  const btn = document.getElementById('fold-all');
+  const KEY = 'coverage-open';
+  const narrowed = {{ open_all|yesno:"true,false" }};
+  if (!narrowed) {
+    let saved = [];
+    try { saved = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) {}
+    secs.forEach(d => { d.open = saved.includes(d.dataset.key); });
+  }
+  const target = location.hash && document.getElementById(location.hash.slice(1));
+  const sec = target && target.closest('details.plat-sec');
+  if (sec) { sec.open = true; target.scrollIntoView({ block: 'center' }); }
+  function sync() {
+    const anyClosed = secs.some(d => !d.open);
+    if (btn) btn.textContent = anyClosed ? 'Expand all' : 'Collapse all';
+    if (!narrowed) sessionStorage.setItem(KEY, JSON.stringify(secs.filter(d => d.open).map(d => d.dataset.key)));
+  }
+  secs.forEach(d => d.addEventListener('toggle', sync));
+  if (btn) btn.addEventListener('click', () => {
+    const open = secs.some(d => !d.open);
+    secs.forEach(d => { d.open = open; });
+    sync();
+  });
+  sync();
+})();
+</script>
 {% endblock %}

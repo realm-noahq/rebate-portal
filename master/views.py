@@ -239,8 +239,21 @@ def lines(request):
         return _xlsx_response(f"Rebate master {period['quarter']} (as at {as_at:%Y-%m-%d}).xlsx", [("Master", *_master_sheet(results))])
 
     filtered = any(f[k] for k in ("platform", "fund", "group", "check", "search")) or f["status"] != ACTIVE
+    # one foldable section per platform, its lines by fund then group
+    by_platform = {}
+    for r in results:
+        by_platform.setdefault(r.line.platform_id, []).append(r)
+    sections = []
+    for rows in by_platform.values():
+        rows.sort(key=lambda r: (r.line.fund.code, (r.line.group.name.lower() if r.line.group else ""), r.line.row_id))
+        sections.append({"platform": rows[0].line.platform, "rows": rows,
+                         "funds": len({r.line.fund_id for r in rows}),
+                         "groups": len({r.line.group_id for r in rows if r.line.group_id}),
+                         "attention": sum(r.check != "OK" for r in rows)})
+    sections.sort(key=lambda s: s["platform"].name.lower())
+    narrowed = any(f[k] for k in ("platform", "fund", "group", "check", "search"))
     return render(request, "master/lines.html", {
-        "filtered": filtered,
+        "filtered": filtered, "sections": sections, "open_all": narrowed or len(sections) == 1,
         **period, "results": results, "f": f, "platforms": Platform.objects.all(), "funds": Fund.objects.all(),
         "groups": RebateGroup.objects.all(), "statuses": [ACTIVE, REMOVED, NOT_STARTED, PLANNED],
         "querystring": request.GET.urlencode(),
@@ -266,7 +279,7 @@ def add_lines(request):
                 lines = []
                 for form in filled:
                     line = form.save(commit=False)
-                    line._change_reason = "Added on Master data (Add lines)"
+                    line._change_reason = "Added on Portfolio coverage (Add lines)"
                     line.save()
                     lines.append(line)
             ids = lines[0].row_id if len(lines) == 1 else f"{lines[0].row_id} to {lines[-1].row_id}"
@@ -673,7 +686,7 @@ def _check_sections(results, all_lines, period):
     back = urlencode({"next": reverse("master:overview") + f"?{period['period_qs']}#checks"})
 
     def go_to_line(row_id):
-        # Master data, filtered to this line (any status) in the chosen quarter, with the row highlighted
+        # Portfolio coverage, filtered to this line (any status) in the chosen quarter, with the row highlighted
         q = urlencode({"search": row_id, "status": ""})
         return ("Go to line", f"{reverse('master:lines')}?{q}&{period['period_qs']}#line-{quote(row_id)}")
 

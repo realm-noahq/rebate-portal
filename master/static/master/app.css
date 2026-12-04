@@ -459,3 +459,22 @@ h1 .head-flag { font-size: 12px; font-weight: 600; vertical-align: middle; margi
 /* Tracker: as on the rate card, each platform's name on its first row, with a line between platforms */
 #tracker tbody tr.group-start:not(:first-child) td { border-top: 2px solid var(--line); }
 #tracker .plat-name { font-weight: 600; }
+
+/* ---- Portfolio coverage: one foldable section per platform ---- */
+details.plat-sec { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-bottom: 10px; }
+details.plat-sec > summary { cursor: pointer; list-style: none; display: flex; gap: 12px; align-items: center;
+  padding: 10px 14px; }
+details.plat-sec > summary::-webkit-details-marker { display: none; }
+details.plat-sec > summary::before { content: "▸"; color: var(--muted); width: 12px; }
+details.plat-sec[open] > summary::before { content: "▾"; }
+details.plat-sec > summary:hover .plat-title { text-decoration: underline; }
+details.plat-sec .plat-title { font-weight: 600; font-size: 15px; min-width: 150px; }
+details.plat-sec .plat-meta { color: var(--muted); }
+details.plat-sec > .scroll { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+details.plat-sec tbody tr:last-child td { border-bottom: 0; }
+/* the same column widths in every section, so they line up down the page */
+.cov-table { table-layout: fixed; min-width: 1040px; }
+.cov-table .c-id { width: 80px; } .cov-table .c-fund { width: 80px; } .cov-table .c-group { width: 17%; }
+.cov-table .c-code { width: 110px; } .cov-table .c-date { width: 95px; } .cov-table .c-status { width: 100px; }
+.cov-table .c-rate { width: 100px; }
+.cov-table td { overflow-wrap: break-word; }

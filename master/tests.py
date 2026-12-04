@@ -373,7 +373,7 @@ class PageTests(TestCase):
         # the next quarter is a different picture
         c = self.client.get(reverse("master:overview"), {"year": 2026, "q": 4}).context
         self.assertEqual((c["new_lines"], c["increases"], c["decreases"], c["adhoc_count"]), (0, 0, 0, 0))
-        # "New rebates" opens Master data on the lines starting in the quarter (any status)
+        # "New rebates" opens Portfolio coverage on the lines starting in the quarter (any status)
         lines = self.client.get(reverse("master:lines"), {"check": "new", "status": "", "year": 2026, "q": 3})
         self.assertEqual([r.line.row_id for r in lines.context["results"]], ["R0003"])
         # countdown to the next quarter, from today
@@ -445,13 +445,32 @@ class PageTests(TestCase):
         self.assertNotContains(self.client.get(reverse("master:lines")), "Clear filters")
         self.assertContains(self.client.get(reverse("master:lines"), {"platform": self.hub.pk}), "Clear filters")
 
+    def test_coverage_is_one_foldable_section_per_platform(self):
+        resp = self.client.get(reverse("master:lines"), {"status": ""})
+        secs = resp.context["sections"]
+        names = [s["platform"].name for s in secs]
+        self.assertEqual(names, sorted(names, key=str.lower))
+        self.assertEqual(sum(len(s["rows"]) for s in secs), len(resp.context["results"]))
+        for s in secs:
+            self.assertTrue(all(r.line.platform_id == s["platform"].id for r in s["rows"]))
+            self.assertEqual([r.line.fund.code for r in s["rows"]], sorted(r.line.fund.code for r in s["rows"]))
+        if len(secs) > 1:
+            self.assertFalse(resp.context["open_all"])
+            self.assertContains(resp, "Expand all")
+        self.assertContains(resp, 'class="plat-sec"', count=len(secs))
+        # a filter opens what it finds
+        one = self.client.get(reverse("master:lines"), {"platform": self.hub.pk, "status": ""})
+        self.assertEqual([s["platform"] for s in one.context["sections"]], [self.hub])
+        self.assertTrue(one.context["open_all"])
+        self.assertContains(one, 'data-key="%d" open' % self.hub.pk)
+
     def test_search_keeps_the_chosen_quarter(self):
         # the search box used to share the Quarter dropdown's "q" parameter, which reset the quarter
         resp = self.client.get(reverse("master:lines"), {"year": 2026, "q": 3, "search": "R0001", "status": ""})
         self.assertEqual((resp.context["year"], resp.context["q"]), (2026, 3))
         self.assertEqual([r.line.row_id for r in resp.context["results"]], ["R0001"])
         self.assertContains(resp, 'id="line-R0001"')
-        self.assertContains(resp, "<h1>Master data")
+        self.assertContains(resp, "<h1>Portfolio coverage")
         self.assertContains(resp, "Rebate Portal")
 
 
@@ -1125,7 +1144,7 @@ class AddLinesTests(TestCase):
         self.assertNotContains(page, 'name="form-1-fund"')
         self.assertContains(page, 'id="add-row"')
         self.assertNotContains(page, 'name="form-0-row_id"')
-        # Master data has one Add lines button, which opens this page
+        # Portfolio coverage has one Add lines button, which opens this page
         lines = self.client.get(reverse("master:lines")).content.decode()
         self.assertIn(reverse("master:add_lines") + "?next=", lines)
         self.assertNotIn("Add several lines", lines)
@@ -1147,7 +1166,7 @@ class AddLinesTests(TestCase):
         self.assertEqual((a.platform, a.managed_portfolio, a.start_date), (self.hub, "Growth", date(2026, 7, 1)))
         self.assertEqual((b.platform, b.dealer_group), (self.nw, "Halpin Wealth Partners Pty Ltd"))
         self.assertIn("ABN 72 633 241 068", b.note)
-        self.assertEqual(a.history.first().history_change_reason, "Added on Master data (Add lines)")
+        self.assertEqual(a.history.first().history_change_reason, "Added on Portfolio coverage (Add lines)")
 
     def test_an_invalid_row_saves_nothing(self):
         resp = self.client.post(reverse("master:add_lines"), self.data(
@@ -1261,7 +1280,7 @@ class RateCardItemTests(TestCase):
         self.assertContains(page, "3 → 4")             # the 1/8/2026 increase
         self.assertContains(page, "Netwealth: 2 bps")  # platform exception
         self.assertContains(page, f"#change-{self.stif.pk}-{self.evi.pk}")
-        # Master data links each line's group to its rate card; the Rates pop-up has the link too
+        # Portfolio coverage links each line's group to its rate card; the Rates pop-up has the link too
         lines = self.client.get(reverse("master:lines"))
         self.assertContains(lines, reverse("master:rate_card_item", args=[item.pk]))
         rates = self.client.get(reverse("master:rates"))

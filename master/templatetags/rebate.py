@@ -83,7 +83,7 @@ def vstatic(path):
 
 @register.inclusion_tag("admin/rh_filter_bar.html")
 def admin_filter_bar(cl):
-    """Reference data lists: the filters as a bar of dropdowns above the list (like Master data and Tracker) instead of
+    """Reference data lists: the filters as a bar of dropdowns above the list (like Portfolio coverage and Tracker) instead of
     Django's side panel. Each option is the query string Django's own filter would link to."""
     from django.contrib.admin.views.main import IGNORED_PARAMS, SEARCH_VAR
     filters = []

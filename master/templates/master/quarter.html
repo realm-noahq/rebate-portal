@@ -48,7 +48,7 @@
   <tbody>{% for r in rows %}
     <tr class="trow st-{{ r.status }}{% if r.first_of_platform %} group-start{% endif %}" tabindex="0" data-status="{{ r.status }}"
         data-platform="{{ r.platform.id }}" data-fund="{{ r.fund.id }}" data-group="{{ r.group.id|default:0 }}">
-      <td>{% if r.first_of_platform %}<a class="plat-name" href="{% url 'master:lines' %}?platform={{ r.platform.id }}&amp;{{ period_qs }}" title="Master data for {{ r.platform.name }}">{{ r.platform.name }}</a>{% endif %}</td>
+      <td>{% if r.first_of_platform %}<a class="plat-name" href="{% url 'master:lines' %}?platform={{ r.platform.id }}&amp;{{ period_qs }}" title="Portfolio coverage for {{ r.platform.name }}">{{ r.platform.name }}</a>{% endif %}</td>
       <td>{{ r.fund.short_name|default:r.fund.code }}</td><td class="muted">{{ r.fund.code }}</td>
       <td>{{ r.group|default:"–" }}</td>
       <td class="num"><b>{{ r.rate|bps|default:"–" }}</b></td>

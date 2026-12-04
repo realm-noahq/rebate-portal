@@ -126,7 +126,7 @@
   <details class="sub-details" {% if movers|length <= 12 and movers %}open{% endif %}>
     <summary>Lines starting or ending in {{ quarter }} <span class="muted">· {{ new_lines }} starting · {{ n_ends }} ending</span></summary>
     {% if movers %}
-    <p class="sub"><a href="{% url 'master:lines' %}?check=new&amp;status=&amp;{{ period_qs }}">Open the new lines in Master data</a></p>
+    <p class="sub"><a href="{% url 'master:lines' %}?check=new&amp;status=&amp;{{ period_qs }}">Open the new lines in Portfolio coverage</a></p>
     <div class="scroll" style="max-height:340px"><table>
       <thead><tr><th>Date</th><th>Change</th><th>Row ID</th><th>Platform</th><th>Fund</th><th>Group</th><th>Portfolio / client</th></tr></thead>
       <tbody>{% for m in movers %}

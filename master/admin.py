@@ -89,7 +89,7 @@ class StatusFilter(admin.SimpleListFilter):
 
 class ReachedFromTabsMixin:
     """Not listed on the Reference data home – these are added and edited from their own tabs
-    (Master data, Rates), which open these forms directly. The forms themselves still work."""
+    (Portfolio coverage, Rates), which open these forms directly. The forms themselves still work."""
 
     def has_module_permission(self, request):
         return False
@@ -106,7 +106,7 @@ class CodeMappingInline(admin.TabularInline):
 class RebateLineAdmin(ReachedFromTabsMixin, BaseAdmin):
     list_display = ["row_id", "platform", "fund_short", "group", "label", "portfolio_code", "start_date", "end_date",
                     "rate_today"]
-    # only values that have lines (as on Master data)
+    # only values that have lines (as on Portfolio coverage)
     list_filter = [StatusFilter, ("platform", admin.RelatedOnlyFieldListFilter),
                    ("fund", admin.RelatedOnlyFieldListFilter), ("group", admin.RelatedOnlyFieldListFilter)]
     search_fields = ["row_id", "dealer_group", "managed_portfolio", "portfolio_code", "group__name", "note"]
@@ -267,11 +267,11 @@ class DirectClientAdmin(BaseAdmin):
     @admin.display(description="")
     def paid_lines(self, obj):
         """A compact table of the lines that point here: Row ID (opens the line), platform, fund, portfolio,
-        dates and status today. Lines are edited from Master data, so this is read only."""
+        dates and status today. Lines are edited from Portfolio coverage, so this is read only."""
         lines = sorted(obj.lines.select_related("platform", "fund"), key=lambda l: l.row_id) if obj and obj.pk else []
         if not lines:
             return format_html('<p class="rh-mini-note">No master lines point to this client yet. Pick this client '
-                               "in a line's <b>Direct client</b> box (Master data → open the line).</p>")
+                               "in a line's <b>Direct client</b> box (Portfolio coverage → open the line).</p>")
         today = date.today()
         back = reverse("admin:master_directclient_change", args=[obj.pk])
 
@@ -290,7 +290,7 @@ class DirectClientAdmin(BaseAdmin):
         return format_html('<table class="rh-mini"><thead><tr><th>Row ID</th><th>Platform</th><th>Fund</th>'
                            '<th>Portfolio / client</th><th>Start</th><th>End</th><th>Status</th></tr></thead>'
                            '<tbody>{}</tbody></table><p class="rh-mini-note">Click a Row ID to open the line. '
-                           'Lines are added and ended on Master data.</p>', rows)
+                           'Lines are added and ended on Portfolio coverage.</p>', rows)
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("lines")

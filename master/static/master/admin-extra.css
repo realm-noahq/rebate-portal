@@ -172,6 +172,14 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 .rh-card-count { font-size: 13px; color: var(--rh-muted); }
 .rh-card-count b { color: var(--rh-text); font-variant-numeric: tabular-nums; }
 
+/* the Workings template card: the same card, with an Import template button in its foot */
+.rh-tpl .rh-card-foot { justify-content: space-between; }
+.rh-tpl-file { color: var(--rh-text); overflow-wrap: anywhere; }
+.rh-tpl form { margin: 0; flex: none; }
+.rh-tpl-btn { display: inline-block; padding: 5px 12px; border-radius: 6px; background: var(--rh-btn); color: #fff;
+  font-size: 13px; font-weight: 600; cursor: pointer; }
+.rh-tpl-btn:hover { background: var(--rh-btn-hover); }
+
 .rh-recent { background: var(--rh-panel); border: 1px solid var(--rh-line); border-radius: 12px; padding: 16px 18px 8px; }
 .rh-recent h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 0; background: none;
   font-size: 14px; font-weight: 600; color: var(--rh-text); text-transform: none; letter-spacing: 0; }

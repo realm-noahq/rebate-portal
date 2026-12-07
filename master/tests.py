@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from decimal import Decimal as D
 
@@ -177,7 +178,7 @@ class PageTests(TestCase):
         self.assertContains(self.client.get("/admin/master/fund/"), 'class="rh-filters"')
 
     def test_excel_exports(self):
-        for name, params in (("lines", {"format": "xlsx"}), ("quarter", {"year": 2026, "q": 3, "format": "xlsx"})):
+        for name, params in (("lines", {"format": "xlsx"}),):
             resp = self.client.get(reverse(f"master:{name}"), params)
             self.assertEqual(resp.status_code, 200)
             self.assertTrue(resp.content.startswith(b"PK"))
@@ -1018,18 +1019,6 @@ class QuarterTrackerTests(TestCase):
         self.assertIn("#line-R0001", html)
         self.assertEqual(self.client.get(reverse("master:quarter_row"), self.key(group=999)).status_code, 404)
 
-    def test_excel_has_status_and_note(self):
-        from io import BytesIO
-        from openpyxl import load_workbook
-        self.post(action="status", status="complete")
-        self.post(action="note", note="Paid")
-        wb = load_workbook(BytesIO(self.client.get(reverse("master:quarter") + "?year=2026&q=3&format=xlsx").content))
-        rows = {r[3]: r for r in wb["Dashboard"].iter_rows(min_row=2, values_only=True)}
-        self.assertEqual(rows["Hub"][6], "Completed")
-        self.assertIn("Paid", rows["Hub"][8])
-        self.assertIn("Rate change in quarter", rows["Hub"][8])
-        self.assertEqual(rows["Netwealth"][6], "Not yet start")
-
     def test_amount(self):
         from io import BytesIO
         from openpyxl import load_workbook
@@ -1058,10 +1047,6 @@ class QuarterTrackerTests(TestCase):
         self.assertContains(page, '<span id="amount-rows">1</span> of 2 rows shown have an amount')
         page = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3, "platform": self.nw.pk})
         self.assertContains(page, '<span class="big" id="amount-total">$0.00</span>')
-        # in the Excel download's Rebate Amount column, as a number
-        wb = load_workbook(BytesIO(self.client.get(reverse("master:quarter") + "?year=2026&q=3&format=xlsx").content))
-        rows = {r[3]: r for r in wb["Dashboard"].iter_rows(min_row=2, values_only=True)}
-        self.assertEqual((rows["Hub"][7], rows["Netwealth"][7]), (12937.6, None))
         # not a number: nothing changes and the message says why
         r = self.post(action="amount", amount="abc")
         self.assertEqual(r.status_code, 400)
@@ -1122,7 +1107,7 @@ class QuarterTrackerTests(TestCase):
 
 
 class DashboardImportTests(TestCase):
-    """Import Dashboard on the Tracker: checks, the review, and what's saved (status, amount, Progress entry)."""
+    """Import on the Tracker (reads the workbook's Dashboard sheet): checks, the review, and what's saved (status, amount, Progress entry)."""
 
     HEAD = ["Fund", "APIR code", "Quarter end", "Platform", "Group", "Rebate rate (%)", "Rate mismatches", "Status",
             "Rebate Amount ", "Note"]
@@ -1327,7 +1312,189 @@ class DashboardImportTests(TestCase):
         self.assertEqual((c["t_complete"], c["t_total"], c["t_pct"], c["t_na"]), (1, 1, 100, 1))
         page = self.client.get(reverse("master:quarter"))
         self.assertContains(page, '<option value="na" selected>N/A</option>')
-        self.assertContains(page, "Import Dashboard")
+        self.assertContains(page, "before anything is saved.\">Import")
+
+
+class WorkingsMixin:
+    """A clean workings folder for each test, and a small quarter workbook shaped like the real one."""
+
+    def setUp(self):
+        super().setUp()
+        self.wdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.wdir, True)
+        ov = override_settings(WORKINGS_DIR=self.wdir)
+        ov.enable()
+        self.addCleanup(ov.disable)
+
+    def workbook(self, dashboard_rows=None, below=None, saved=False):
+        """Dashboard (a table with formula columns and a Status drop-down), Rate_Card, Helper (FundCode and the
+        status list) and a Hub platform tab. saved: values in place of the formulas, as after Excel saves it."""
+        from io import BytesIO
+        from openpyxl import Workbook
+        from openpyxl.worksheet.datavalidation import DataValidation
+        from openpyxl.worksheet.table import Table, TableFormula
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Dashboard"
+        ws.append(["Fund", "APIR code", "Quarter end", "Platform", "Group", "Rebate rate (%)", "Rate mismatches",
+                   "Status", "Rebate Amount ", "Note"])
+        rows = dashboard_rows or [["STIF", "Hub", "Evidentia", "Completed", "paid"],
+                                  ["STIF", "Gone", "Evidentia", "N/A", ""]]
+        for n, (fund, plat, grp, status, note) in enumerate(rows, start=2):
+            if saved:
+                ws.append([fund, "OMF3725AU", date(2026, 9, 30), plat, grp, 0.0003, 0, status, 12.5, note])
+                continue
+            ws.append([fund, f"=XLOOKUP(A{n},FundCode[Fund],FundCode[Code])", date(2026, 6, 30), plat, grp,
+                       "=0.0003", '=SWITCH(Dashboard[[#This Row],[Platform]],"Hub",0,"N/A")', status,
+                       f'=IFERROR(SUM(INDIRECT(D{n}&"[Rebate Amount]")),0)', note])
+        last = len(rows) + 1
+        t = Table(displayName="Dashboard", ref=f"A1:J{last}")
+        t._initialise_columns()
+        for col, cell in zip(t.tableColumns, ws[1]):
+            col.name = cell.value
+        t.tableColumns[1].calculatedColumnFormula = TableFormula(attr_text="XLOOKUP(A2,FundCode[Fund],FundCode[Code])")
+        ws.add_table(t)
+        dv = DataValidation(type="list", formula1="Helper!$I$2:$I$7", allow_blank=True)
+        dv.add(f"H2:H{last}")
+        ws.add_data_validation(dv)
+        if below:
+            ws.cell(row=last + 2, column=1, value=below)
+        rc = wb.create_sheet("Rate_Card")
+        rc.append(["Fund Code", "Fund Name", "Platform", "Rebate Group", "Effective From", "Rate"])
+        rc.append(["OMF3725AU", "STIF", "All", "Old group", date(2020, 1, 1), 0.001])
+        rc.add_table(Table(displayName="Rate_Card", ref="A1:F2"))
+        h = wb.create_sheet("Helper")
+        h.append(["Fund", "Code"])
+        h.append(["STIF", "OMF3725AU"])
+        h.add_table(Table(displayName="FundCode", ref="A1:B2"))
+        for n, v in enumerate(["Status", "Not yet start", "WIP", "Pending eye check", "Eye check completed",
+                               "Completed", "N/A"], start=1):
+            h.cell(row=n, column=9, value=v)
+        hub = wb.create_sheet("Hub")
+        hub.append(["Group", "APIR Code", "Rebate Amount"])
+        hub.append(["Evidentia", "OMF3725AU", 12.5])
+        hub.add_table(Table(displayName="Hub", ref="A1:C2"))
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+
+class WorkingsTemplateTests(WorkingsMixin, TestCase):
+    """Download template: the last workbook imported, with the quarter's Tracker rows and rates."""
+
+    @classmethod
+    def setUpTestData(cls):
+        RateEngineTests.setUpTestData.__func__(cls)
+
+    def rows(self, year=2026, q=3):
+        from .views import _quarter_rows, _with_tracking
+        _, _, rows = _quarter_rows(year, q)
+        return _with_tracking(year, q, rows)
+
+    def test_dashboard_gets_the_tracker_rows_and_keeps_its_formulas(self):
+        import zipfile
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from . import workings
+        from .models import TrackerRow
+        TrackerRow.objects.create(year=2026, quarter=3, platform=self.hub, fund=self.stif, group=self.evi,
+                                  status=TrackerRow.COMPLETE)
+        src = self.workbook()
+        out = workings.build(src, 2026, 3, self.rows(), workings.rate_rows())
+        wb = load_workbook(BytesIO(out))
+        ws = wb["Dashboard"]
+        self.assertEqual(ws.tables["Dashboard"].ref, "A1:J3")
+        got = [[c.value for c in r] for r in ws.iter_rows(min_row=2, max_row=3)]
+        self.assertEqual([(r[0], r[3], r[4], r[7], r[9]) for r in got],
+                         [("STIF", "Hub", "Evidentia", "Completed", None),
+                          ("STIF", "Netwealth", "Evidentia", "Not yet start", None)])
+        self.assertEqual(got[1][1], "=XLOOKUP(A3,FundCode[Fund],FundCode[Code])")    # filled down, as Excel does
+        self.assertEqual(got[0][8], '=IFERROR(SUM(INDIRECT(D2&"[Rebate Amount]")),0)')
+        self.assertEqual(ws["C3"].value.date(), date(2026, 9, 30))
+        self.assertEqual(str(ws.data_validations.dataValidation[0].sqref), "H2:H3")
+        rc = wb["Rate_Card"]
+        self.assertEqual(rc.tables["Rate_Card"].ref, "A1:F4")
+        self.assertEqual([(r[2], r[3], r[5]) for r in rc.iter_rows(min_row=2, values_only=True)],
+                         [("All", "Evidentia", 0.0003), ("All", "Evidentia", 0.0004), ("Netwealth", "Evidentia", 0.0002)])
+        # everything else is copied as it was; Excel works the formulas out on opening
+        a, b = zipfile.ZipFile(BytesIO(src)), zipfile.ZipFile(BytesIO(out))
+        self.assertEqual(a.read("xl/worksheets/sheet4.xml"), b.read("xl/worksheets/sheet4.xml"))    # Hub
+        self.assertIn(b'fullCalcOnLoad="1"', b.read("xl/workbook.xml"))
+
+    def test_a_platform_with_no_table_gets_a_typed_amount(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from . import workings
+        out = workings.build(self.workbook(), 2026, 3, self.rows(), workings.rate_rows())
+        ws = load_workbook(BytesIO(out))["Dashboard"]
+        self.assertIsNone(ws["I3"].value)                      # Netwealth has no table in this workbook
+        problems, info = workings.notes_for(self.rows(), workings.template_facts(self.workbook()))
+        self.assertEqual(problems, [])
+        self.assertIn("No platform table for Netwealth", info[0])
+
+    def test_something_below_the_table_stops_it(self):
+        from . import workings
+        src = self.workbook(dashboard_rows=[["STIF", "Hub", "Evidentia", "Completed", ""]], below="Totals")
+        rows = self.rows() + self.rows()                       # 4 rows reach the note two rows below the table
+        with self.assertRaisesRegex(workings.WorkingsError, "just below its table"):
+            workings.build(src, 2026, 3, rows, [])
+
+    def test_tracker_button_and_download(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from . import workings
+        page = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
+        self.assertContains(page, "Download template</button>")       # nothing kept yet
+        self.assertNotContains(page, "Download Excel")
+        resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3, "format": "workings"})
+        self.assertRedirects(resp, reverse("master:quarter") + "?year=2026&q=3", fetch_redirect_response=False)
+        workings.save_template(self.workbook(), "Rebate Tracker Q3 2026.xlsx")
+        page = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 4})
+        self.assertContains(page, "format=workings")
+        self.assertContains(page, "made from the template (Rebate Tracker Q3 2026.xlsx, imported on Reference data")
+        resp = self.client.get(reverse("master:quarter"), {"year": 2026, "q": 4, "format": "workings"})
+        self.assertIn("Rebate%20Tracker%20Q4%202026.xlsx", resp["Content-Disposition"])
+        ws = load_workbook(BytesIO(resp.content))["Dashboard"]
+        self.assertEqual(ws["C2"].value.date(), date(2026, 12, 31))
+
+    def test_import_keeps_nothing(self):
+        from . import workings
+        self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
+        book = self.workbook(dashboard_rows=[["STIF", "Hub", "Evidentia", "Completed", "paid"],
+                                             ["STIF", "Netwealth", "Evidentia", "WIP", ""]], saved=True)
+        self.client.post(reverse("master:import_dashboard"), {"file": SimpleUploadedFile("Q3.xlsx", book)})
+        rep = self.client.session["dashboard_import"]
+        self.client.post(reverse("master:import_dashboard"), {
+            "action": "apply", **{"note-" + c["key"]: "imported" for c in rep["changes"]}})
+        self.assertIsNone(workings.template_info())
+        self.assertEqual(os.listdir(self.wdir), [])
+
+    def test_import_template_on_reference_data(self):
+        from . import workings
+        home = reverse("admin:index")
+        page = self.client.get(home)
+        self.assertContains(page, "Workings template")
+        self.assertContains(page, "None imported yet")
+        self.client.get(reverse("master:quarter"), {"year": 2026, "q": 3})
+        resp = self.client.post(reverse("master:import_template"),
+                                {"file": SimpleUploadedFile("Rebate Tracker Template.xlsx", self.workbook())})
+        self.assertRedirects(resp, home, fetch_redirect_response=False)
+        self.assertEqual(workings.template_info()["file"], "Rebate Tracker Template.xlsx")
+        page = self.client.get(home)
+        self.assertContains(page, "is now the template")
+        self.assertContains(page, "Kept: <b>Rebate Tracker Template.xlsx</b>")
+        # one that can't be a template is turned away, and the one kept stays
+        self.client.post(reverse("master:import_template"), {"file": SimpleUploadedFile("notes.xlsx", b"not a zip")})
+        from io import BytesIO
+        from openpyxl import Workbook
+        buf = BytesIO()
+        Workbook().save(buf)
+        self.client.post(reverse("master:import_template"), {"file": SimpleUploadedFile("blank.xlsx", buf.getvalue())})
+        msgs = [str(m) for m in self.client.get(home).context["messages"]]
+        self.assertTrue(any("notes.xlsx can't be the template" in m for m in msgs), msgs)
+        self.assertTrue(any("blank.xlsx can't be the template: The workbook has no table named Dashboard" in m for m in msgs), msgs)
+        self.assertEqual(workings.template_info()["file"], "Rebate Tracker Template.xlsx")
+        self.assertEqual(self.client.get(reverse("master:import_template")).status_code, 405)
 
 
 class AddLinesTests(TestCase):

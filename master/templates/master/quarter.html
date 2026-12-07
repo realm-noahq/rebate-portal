@@ -11,12 +11,18 @@
     {# pick the quarter's workbook: its Dashboard is checked and the changes shown before anything is saved #}
     <form method="post" action="{% url 'master:import_dashboard' %}" enctype="multipart/form-data" class="import-form">
       {% csrf_token %}
-      <label class="btn ghost" title="Pick the {{ year }} Q{{ q }} workbook (saved in Excel). Its Dashboard is checked and you see every change before anything is saved.">Import Dashboard
+      <label class="btn ghost" title="Pick the {{ year }} Q{{ q }} workbook (saved in Excel). Its Dashboard is checked and you see every change before anything is saved.">Import
         <input type="file" name="file" accept=".xlsx,.xlsm" hidden onchange="this.form.classList.add('busy'); this.form.submit()"></label>
     </form>
-    <a class="btn ghost" href="?year={{ year }}&amp;q={{ q }}&amp;format=xlsx" title="Every row in {{ year }} Q{{ q }}, in the tracker's Dashboard columns">Download Excel</a>
+    {% if workings %}
+    <a class="btn ghost" href="?year={{ year }}&amp;q={{ q }}&amp;format=workings"
+       title="The {{ year }} Q{{ q }} workbook, made from the template ({{ workings.file }}, imported on Reference data {{ workings.saved_at|date:'j M Y' }}): its Dashboard has exactly these Tracker rows and its Rate_Card the portal's rates; formulas and formats are kept. Open it in Excel and save it before importing.{% for n in workings_info %} {{ n }}{% endfor %}">Download template</a>
+    {% else %}
+    <button type="button" class="btn ghost" disabled title="Import a template on Reference data first (Import template).">Download template</button>
+    {% endif %}
   </div>
 </div>
+{% for p in workings_problems %}<p class="msg warning">Workings template: {{ p }}</p>{% endfor %}
 
 <div class="grid kpis status-kpis">
   {# click a box to show only that status; click it again to show every status #}

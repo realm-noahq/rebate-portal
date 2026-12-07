@@ -485,7 +485,7 @@ details.plat-sec tbody tr:last-child td { border-bottom: 0; }
 .swatch.st-na { background: transparent; border-style: dashed; }
 tr.trow.st-na td:not(:nth-child(7)) { color: var(--muted); }
 
-/* ---- Tracker: Import Dashboard ---- */
+/* ---- Tracker: Import ---- */
 .import-form { display: inline; margin: 0; }
 .import-form label.btn { cursor: pointer; }
 .import-form.busy label.btn { opacity: .6; pointer-events: none; }

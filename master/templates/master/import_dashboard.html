@@ -1,9 +1,9 @@
 {% extends "master/base.html" %}{% load rebate %}
-{% block title %}Import Dashboard{% endblock %}
+{% block title %}Import{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Import Dashboard – {{ rep.year }} Q{{ rep.q }}</h1>
+    <h1>Import – {{ rep.year }} Q{{ rep.q }}</h1>
     <p class="sub">{{ rep.file }} · {{ rep.read }} row{{ rep.read|pluralize }} matched to the Tracker ·
       {{ rep.changes|length }} to change · {{ rep.unchanged }} already the same{% if rep.n_not_on %} ·
       {{ rep.n_not_on }} not on the Dashboard{% endif %}{% if rep.problems %} ·
@@ -61,7 +61,8 @@
   <div class="imp-foot">
     {% if rep.changes %}<button class="btn" name="action" value="apply">Import {{ rep.changes|length }} row{{ rep.changes|length|pluralize }}</button>
     <span class="muted" id="imp-left"></span>{% endif %}
-    <button class="btn ghost" name="action" value="cancel" formnovalidate>{% if rep.changes %}Cancel{% else %}Done{% endif %}</button>
+    {% if rep.changes %}<button class="btn ghost" name="action" value="cancel" formnovalidate>Cancel</button>
+    {% else %}<button class="btn" name="action" value="apply">Done</button>{% endif %}
   </div>
 </form>
 

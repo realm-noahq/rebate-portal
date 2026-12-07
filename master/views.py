@@ -22,6 +22,7 @@ from .forms import (AdhocChangeForm, CompletedChangeForm, LineRowFormSet, RateCh
                     tracker_impact)
 from .models import (AdhocChange, CodeMapping, Fund, Platform, ProgressNote, RateCardItem, RateCardEntry, RateChange, RateOverride,
                      RebateGroup, RebateLine, TrackerRow)
+from . import workings
 from .period import parse_quarter, period as period_for, picked, remember
 from .rates import ACTIVE, NOT_STARTED, PLANNED, REMOVED, RateBook, bps, current_quarter, quarter_bounds
 from .templatetags.rebate import money
@@ -822,21 +823,22 @@ def quarter(request):
     year, q = period["year"], period["q"]
     start, end, rows = _quarter_rows(year, q)
     _with_tracking(year, q, rows)
-    if request.GET.get("format") == "xlsx":
-        head = ["Fund", "APIR code", "Rebate Period", "Platform", "Group", "Rebate rate (%)", "Status",
-                "Rebate Amount ", "Note"]
-        data = [[r["fund"].short_name or r["fund"].code, r["fund"].code, f"Q{q}", r["platform"].name,
-                 r["group"].name if r["group"] else "", _f(r["rate"]), r["status_label"],
-                 _f(r["amount"]) if r["amount"] is not None else None,
-                 "; ".join(r["flags"] + ([r["tracker"].note.strip()] if r["tracker"] and r["tracker"].note.strip() else []))]
-                for r in rows]
-        book = RateBook()
-        lines_head, lines_rows = _master_sheet([res for res in book.evaluate_all(_lines(), end)
-                                                if book.segments(res.line, start, end)])
-        return _xlsx_response(f"Rebate tracker lines {year} Q{q}.xlsx",
-                              [("Dashboard", head, data), ("Master data", lines_head, lines_rows)],
-                              percent_cols={"Dashboard": [6]}, rate_cols={"Master data": [15, 16, 17]},
-                              money_cols={"Dashboard": [8]})
+    back = f"{reverse('master:quarter')}?year={year}&q={q}"
+    kept = workings.template_info()
+    if request.GET.get("format") == "workings":
+        # the last workbook imported, with this quarter's Tracker rows on its Dashboard and the portal's rates
+        if not kept:
+            messages.error(request, "There's no template yet: import one on Reference data (Import template).")
+            return redirect(back)
+        try:
+            data = workings.build(workings.template_path().read_bytes(), year, q, rows, workings.rate_rows())
+        except workings.WorkingsError as e:
+            messages.error(request, f"Couldn't write the workings template: {e}")
+            return redirect(back)
+        resp = HttpResponse(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(workings.filename(year, q))}"
+        return resp
+    w_problems, w_info = workings.notes_for(rows, kept["facts"]) if kept else ([], [])
     # filters, as on Master data. The status boxes count the rows the other filters leave.
     f = {k: request.GET.get(k, "").strip() for k in ("platform", "fund", "group", "status", "search")}
     total = len(rows)
@@ -868,7 +870,8 @@ def quarter(request):
         "filtered": any(f.values()),
         "status_qs": urlencode({**keep, "year": year, "q": q}),
         "platforms": Platform.objects.all(), "funds": Fund.objects.all(), "groups": RebateGroup.objects.all(),
-        "status_counts": [(code, label, counts.get(code, 0)) for code, label in TrackerRow.STATUSES]})
+        "status_counts": [(code, label, counts.get(code, 0)) for code, label in TrackerRow.STATUSES],
+        "workings": kept, "workings_problems": w_problems, "workings_info": w_info})
 
 
 def _tracker_row(request):
@@ -1013,8 +1016,9 @@ def import_dashboard(request):
             return redirect(tracker)
         _, _, rows = _quarter_rows(year, q)
         _with_tracking(year, q, rows)
+        data = up.read()
         try:
-            res = read_dashboard(up.read(), year, q, rows, Platform.objects.all(), Fund.objects.all(),
+            res = read_dashboard(data, year, q, rows, Platform.objects.all(), Fund.objects.all(),
                                  RebateGroup.objects.all())
         except DashboardError as e:
             messages.error(request, f"{up.name}: {e}")
@@ -1063,9 +1067,39 @@ def import_dashboard(request):
             messages.success(request, f"Imported {done} row{'s' if done != 1 else ''} from {rep['file']} into "
                                       f"{rep['year']} Q{rep['q']}. Each has a Progress entry saying what changed.")
         else:
-            messages.info(request, "Nothing was imported – the rows were already up to date.")
+            messages.info(request, f"Nothing to import – the Tracker already matches {rep['file']}.")
         return redirect(back)
     return render(request, "master/import_dashboard.html", {**period, "rep": rep})
+
+
+@login_required
+@require_POST
+def import_template(request):
+    """Import template (Reference data): keep the uploaded quarter workbook as the template that the Tracker's
+    Download template writes each quarter's file from. It replaces the one kept. It's checked first: it needs a
+    Dashboard table, and a file is written from it for the quarter picked (when that quarter has Tracker rows)."""
+    back = reverse("admin:index")
+    up = request.FILES.get("file")
+    if not up:
+        messages.error(request, "Pick the workbook to import as the template.")
+        return redirect(back)
+    if not up.name.lower().endswith((".xlsx", ".xlsm")):
+        messages.error(request, f"{up.name} isn't an Excel workbook (.xlsx or .xlsm).")
+        return redirect(back)
+    data = up.read()
+    period = _period(request)
+    year, q = period["year"], period["q"]
+    try:
+        _, _, rows = _quarter_rows(year, q)
+        if rows:
+            workings.build(data, year, q, _with_tracking(year, q, rows), workings.rate_rows())
+        workings.save_template(data, up.name)
+    except workings.WorkingsError as e:
+        messages.error(request, f"{up.name} can't be the template: {e} The template kept wasn't changed.")
+        return redirect(back)
+    messages.success(request, f"{up.name} is now the template. Download template on the Tracker writes each "
+                              f"quarter's workbook from it.")
+    return redirect(back)
 
 
 @login_required

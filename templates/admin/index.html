@@ -19,6 +19,7 @@
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 </svg>
 
@@ -39,6 +40,28 @@
     {% empty %}
     <p class="rh-muted">There's nothing here you can edit.</p>
     {% endfor %}
+    {# the quarter workbook that the Tracker's Download template writes each quarter's file from #}
+    {% workings_template as wt %}
+    <div class="rh-card rh-tpl">
+      <span class="rh-card-main">
+        <span class="rh-card-icon"><svg><use href="#i-file"/></svg></span>
+        <span class="rh-card-body">
+          <span class="rh-card-title">Workings template</span>
+          <span class="rh-card-text">The quarter workbook that <b>Download template</b> on the Tracker starts from. Its
+            Dashboard gets the quarter's Tracker rows and its Rate_Card the portal's rates; everything else is copied
+            as it is. Importing one replaces the one kept.</span>
+          <span class="rh-card-text rh-tpl-file">{% if wt %}Kept: <b>{{ wt.file }}</b>{% else %}None imported yet{% endif %}</span>
+        </span>
+      </span>
+      <span class="rh-card-foot">
+        <span class="rh-card-count">{% if wt %}Imported {{ wt.saved_at|date:"j M Y, H:i" }}{% endif %}</span>
+        <form method="post" action="{% url 'master:import_template' %}" enctype="multipart/form-data">
+          {% csrf_token %}
+          <label class="rh-tpl-btn" title="Pick the quarter workbook to use as the template (.xlsx). It's checked before it replaces the one kept.">Import template
+            <input type="file" name="file" accept=".xlsx,.xlsm" hidden onchange="this.form.submit()"></label>
+        </form>
+      </span>
+    </div>
   </section>
 
   <aside class="rh-recent" aria-label="Recent actions">

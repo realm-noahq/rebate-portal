@@ -142,6 +142,13 @@ def reference_cards(app_list):
     return cards
 
 
+@register.simple_tag
+def workings_template():
+    """The workbook kept as the Tracker's Download template ({"file", "saved_at", ...}), or None."""
+    from ..workings import template_info
+    return template_info()
+
+
 @register.simple_tag(takes_context=True)
 def recent_changes(context, limit=10):
     """The signed-in person's latest changes on these pages (Django's admin log), newest first."""

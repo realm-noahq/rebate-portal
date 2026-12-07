@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -153,3 +154,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # On the company platform, point this at its file storage instead.
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'data' / 'uploads'
+# the workbook imported on Reference data as the template for Download template (may hold client data: not in git)
+WORKINGS_DIR = BASE_DIR / 'data' / 'workings'
+if len(sys.argv) > 1 and sys.argv[1] == "test":    # tests never touch the real template
+    import atexit, shutil, tempfile
+    WORKINGS_DIR = Path(tempfile.mkdtemp(prefix="rebate-workings-test-"))
+    atexit.register(shutil.rmtree, WORKINGS_DIR, True)

@@ -1813,7 +1813,7 @@ class ReportsTests(TestCase):
         self.assertIn(" 0 1 1 ", halves[1]["d"])                                    # three quarters: large arc
         r = self.client.get(reverse("master:reports") + "?year=2026&q=3")
         self.assertContains(r, 'class="slice s-', count=2)        # the quarter picked only: Evidentia, Newco
-        self.assertContains(r, "80.0%</b>")                       # the legend gives shares, not amounts
+        self.assertContains(r, '<span class="pl-amt">$240.00</span><b>80.0%</b>')    # amount and share
         self.assertEqual(r.context["r"]["pie"]["label"], "2026 Q3")
         slots = {g["name"]: g["slot"] for g in r.context["r"]["groups"]}
         self.assertEqual(slots["Evidentia"], 1)                   # the same colour in the table as in the pie

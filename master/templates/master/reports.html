@@ -44,10 +44,10 @@
       <div class="ov-pie">
         <svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Pie of each rebate group's share of the {{ quarter }} rebate">
           {% for p in r.pie.slices %}<path class="slice s-{{ p.slot }}" d="{{ p.d }}"
-            data-tip="{{ p.name }}|{{ p.share|floatformat:1 }}% of {{ quarter }}"></path>{% endfor %}
+            data-tip="{{ p.name }}|${{ p.amount|money }} · {{ p.share|floatformat:1 }}% of {{ quarter }}"></path>{% endfor %}
         </svg>
         <ul class="pie-legend">{% for p in r.pie.parts %}
-          <li data-tip="{{ p.name }}|{{ p.share|floatformat:1 }}% of {{ quarter }}"><span class="sw s-{{ p.slot }}"></span><span class="pl-name">{{ p.name }}</span><b>{{ p.share|floatformat:1 }}%</b></li>{% endfor %}
+          <li data-tip="{{ p.name }}|${{ p.amount|money }} · {{ p.share|floatformat:1 }}% of {{ quarter }}"><span class="sw s-{{ p.slot }}"></span><span class="pl-name">{{ p.name }}</span><span class="pl-amt">${{ p.amount|money }}</span><b>{{ p.share|floatformat:1 }}%</b></li>{% endfor %}
         </ul>
       </div>
     </div>

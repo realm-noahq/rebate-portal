@@ -1677,8 +1677,28 @@ class RateCardItemTests(TestCase):
         lines = self.client.get(reverse("master:lines"))
         self.assertContains(lines, reverse("master:rate_card_item", args=[item.pk]))
         rates = self.client.get(reverse("master:rates"))
+        card = reverse("master:rate_card_item", args=[item.pk])
         self.assertEqual(rates.context["card_names"][f"{self.evi.pk}-{self.stif.pk}"]["url"],
-                         reverse("master:rate_card_item", args=[item.pk]))
+                         card + "?next=%2Frates%2F%23rate-card-return")
+
+    def test_back_goes_where_the_rate_card_was_opened_from(self):
+        from .models import RateCardItem
+        item = RateCardItem.objects.get(fund=self.stif, group=self.evi)
+        card = reverse("master:rate_card_item", args=[item.pk])
+        # from the Rates tab: back to the same view, which the page puts back (#rate-card-return)
+        page = self.client.get(card, {"next": "/rates/?year=2026&q=3#rate-card-return"})
+        self.assertContains(page, 'href="/rates/?year=2026&amp;q=3#rate-card-return">&larr; Back to Rates</a>')
+        # from Portfolio coverage, with its filters
+        lines = self.client.get(reverse("master:lines"), {"fund": self.stif.pk})
+        self.assertContains(lines, card + "?next=%2Flines%2F%3Ffund%3D" + str(self.stif.pk))
+        page = self.client.get(card, {"next": f"/lines/?fund={self.stif.pk}"})
+        self.assertContains(page, f'href="/lines/?fund={self.stif.pk}">&larr; Back to Portfolio coverage</a>')
+        # opened directly, or with somewhere off-site: the Rates tab's rate card
+        for params in ({}, {"next": "https://example.com/"}):
+            self.assertContains(self.client.get(card, params), 'href="/rates/#rate-card">&larr; Back to Rates</a>')
+        # saving a note keeps the way back
+        r = self.client.post(card + "?next=%2Flines%2F", {"action": "note", "note": "x"})
+        self.assertRedirects(r, card + "?next=%2Flines%2F", fetch_redirect_response=False)
 
     def test_end_all_lines(self):
         from .models import RateCardItem

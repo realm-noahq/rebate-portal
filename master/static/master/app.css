@@ -263,6 +263,7 @@ dialog.modal.wide { width: min(900px, calc(100vw - 32px)); max-height: calc(100v
 #row-dialog .muted.loading { padding: 40px; text-align: center; }
 .pop-head { display: flex; align-items: flex-start; gap: 16px; padding: 18px 22px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .pop-head h2 { margin: 2px 0 8px; font-size: 20px; }
+.back-btn { margin: 0 0 12px; }          /* ← Back, above a page's heading */
 .pop-kicker { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .pop-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--navy-soft); color: var(--navy); font-size: 12px; font-weight: 600; }

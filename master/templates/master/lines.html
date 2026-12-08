@@ -48,7 +48,7 @@
       <tr id="line-{{ r.line.row_id }}">
         <td><a href="{% url 'admin:master_rebateline_change' r.line.pk %}?next={{ request.get_full_path|urlencode }}">{{ r.line.row_id }}</a></td>
         <td>{{ r.line.fund.short_name|default:r.line.fund.code }}</td>
-        <td>{% if r.line.rate_card_id %}<a href="{% url 'master:rate_card_item' r.line.rate_card_id %}" title="Rate card: its rates and every line it covers">{{ r.line.group }}</a>{% else %}{{ r.line.group|default:"–" }}{% endif %}</td>
+        <td>{% if r.line.rate_card_id %}<a href="{% url 'master:rate_card_item' r.line.rate_card_id %}?next={{ request.get_full_path|urlencode:'' }}" title="Rate card: its rates and every line it covers">{{ r.line.group }}</a>{% else %}{{ r.line.group|default:"–" }}{% endif %}</td>
         <td>{{ r.line.managed_portfolio|default:r.line.dealer_group }}</td>
         <td class="muted">{{ r.line.portfolio_code }}</td>
         <td>{{ r.line.start_date|date:"d/m/Y" }}</td>

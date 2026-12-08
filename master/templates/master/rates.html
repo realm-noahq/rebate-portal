@@ -653,11 +653,11 @@
   const names = JSON.parse(document.getElementById('card-names').textContent);
   const remove = document.getElementById('card-remove');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-  let open = null;
+  let open = null, openKey = null;
 
   function show(key) {
     const n = names[key]; if (!n) return;
-    open = n;
+    open = n; openKey = key;
     document.getElementById('rate-card').open = true;
     const cellBtn = document.querySelector('[data-card="' + key + '"]');
     if (cellBtn && cellBtn.closest('tr').hidden) toggleIdle(true);   // a link to an ended group shows it
@@ -710,6 +710,30 @@
   // from a rate card page: #change-<fund>-<group> opens + Rate card change for it
   const ch = location.hash.match(/^#change-(\d+)-(\d+)$/);
   if (ch) { window.history.replaceState(null, '', location.pathname + location.search); window.openRateChange(ch[1], ch[2]); }
+  // Open (a rate card page) remembers this view – which panels are open, the filter, ended agreements shown,
+  // the scroll and an open rate history – and its Back button (#rate-card-return) puts it back
+  const VIEW = 'rates-view';
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href*="/rates/card/"]'); if (!a) return;
+    const view = {open: [...document.querySelectorAll('details.panel[id]')].filter(d => d.open).map(d => d.id),
+                  filter: filter.value, idle: showIdle, y: window.scrollY,
+                  card: dlg.open ? openKey : null};
+    try { sessionStorage.setItem(VIEW, JSON.stringify(view)); } catch (err) { /* private mode: Back still works */ }
+  });
+  if (location.hash === '#rate-card-return') {
+    window.history.replaceState(null, '', location.pathname + location.search);
+    let view = null;
+    try { view = JSON.parse(sessionStorage.getItem(VIEW) || 'null'); sessionStorage.removeItem(VIEW); } catch (err) {}
+    if (view) {
+      (view.open || []).forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
+      filter.value = view.filter || '';
+      toggleIdle(!!view.idle);
+      requestAnimationFrame(() => window.scrollTo(0, view.y || 0));
+      if (view.card) show(view.card);
+    } else {
+      const panel = document.getElementById('rate-card'); panel.open = true; panel.scrollIntoView();
+    }
+  }
   // links from the Overview: #rate-card opens the panel, #rate-card-<group>-<fund> opens that rate too
   const m = location.hash.match(/^#rate-card(?:-(\d+-\d+))?$/);
   if (m) {

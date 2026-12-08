@@ -1,6 +1,7 @@
 {% extends "master/base.html" %}{% load rebate %}
 {% block title %}{{ item }}{% endblock %}
 {% block content %}
+<a class="btn ghost small back-btn" href="{{ back }}">&larr; {{ back_label }}</a>
 <div class="page-head">
   <div>
     <div class="pop-kicker"><a href="{% url 'master:rates' %}#rate-card">Rate card</a></div>

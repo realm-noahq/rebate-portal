@@ -13,6 +13,24 @@ from django.utils.http import urlencode
 
 from .models import RateCardItem, RateChange, TrackerRow
 from .rates import ACTIVE, NOT_STARTED, PLANNED, RateBook, bps
+from .templatetags.rebate import safe_next
+
+
+# where Back goes, by the page the rate card was opened from
+BACK_LABELS = [("/rates/", "Rates"), ("/lines/", "Portfolio coverage"), ("/tracker/", "Tracker"),
+               ("/admin/", "Reference data")]
+
+
+def back_to(request):
+    """(url, label) for the Back button: the page the rate card was opened from (?next=, on this site only),
+    or the Rates tab's rate card."""
+    nxt = safe_next(request)
+    if not nxt:
+        return reverse("master:rates") + "#rate-card", "Back to Rates"
+    path = nxt.split("?")[0].split("#")[0]
+    if path == "/":
+        return nxt, "Back to Home"
+    return nxt, next((f"Back to {name}" for prefix, name in BACK_LABELS if path.startswith(prefix)), "Back")
 
 
 def _end_all_lines(request, item):
@@ -47,7 +65,10 @@ def _end_all_lines(request, item):
 @login_required
 def rate_card_item(request, pk):
     item = get_object_or_404(RateCardItem.objects.select_related("fund", "group"), pk=pk)
+    back, back_label = back_to(request)
     here = reverse("master:rate_card_item", args=[pk])
+    if safe_next(request):                         # keep the way back after saving a note or ending lines
+        here += "?" + urlencode({"next": back})
     if request.method == "POST":
         if request.POST.get("action") == "end_lines":
             _end_all_lines(request, item)
@@ -105,4 +126,4 @@ def rate_card_item(request, pk):
         "platforms": platforms, "counts": counts, "n_lines": sum(counts.values()), "open_lines": open_lines,
         "quarters": [{"year": y, "q": q, **v} for (y, q), v in quarters.items()],
         "lines_url": lines_url, "add_url": add_url, "change_url": change_url, "today": today,
-        "statuses": dict(TrackerRow.STATUSES)})
+        "statuses": dict(TrackerRow.STATUSES), "back": back, "back_label": back_label})

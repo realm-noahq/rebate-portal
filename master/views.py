@@ -156,7 +156,8 @@ def overview(request):
                  .select_related("fund", "group").order_by("group__name", "fund__code")):
         rate = book.card_rate(item.fund_id, None, item.group_id, as_at)
         here = reverse("master:overview") + f"?{qs}#watch"
-        no_lines.append({"item": item, "rate": rate, "url": reverse("master:rate_card_item", args=[item.pk]),
+        no_lines.append({"item": item, "rate": rate,
+                         "url": reverse("master:rate_card_item", args=[item.pk]) + "?" + urlencode({"next": here}),
                          "pending": sum(1 for c in open_changes if (c.group_id, c.fund_id) == (item.group_id, item.fund_id)),
                          "add_url": reverse("master:add_lines") + "?" + urlencode(
                              {"fund": item.fund_id, "group": item.group_id, "next": here})})
@@ -344,6 +345,8 @@ def rates(request):
     period = _period(request)
     as_at = period["as_at"]
     rates_url = reverse("master:rates") + f"?{period['period_qs']}"
+    # Open on a rate card comes back here, to the same view (rates.html puts the filter and scroll back)
+    card_back = "?" + urlencode({"next": request.get_full_path().split("#")[0] + "#rate-card-return"})
     rc_rows, dialog_open, editing = [RateChangeForm(auto_id=False)], False, None
     adhoc_initial = {"year": period["year"], "quarter": period["q"]}
     adhoc_form, adhoc_open = AdhocChangeForm(initial=adhoc_initial), False
@@ -524,7 +527,7 @@ def rates(request):
             "rate": bps(rate) if rate is not None else "", "since": current[-1].effective_from if current else None,
             "next": upcoming[0] if upcoming else None, "exceptions": exceptions,
             "lines": n[ACTIVE], "not_started": n[NOT_STARTED], "all_lines": sum(n.values()),
-            "pending": pending_by[key], "url": reverse("master:rate_card_item", args=[item.pk])})
+            "pending": pending_by[key], "url": reverse("master:rate_card_item", args=[item.pk]) + card_back})
     for r in card_rows:   # agreements whose lines have all ended are hidden (kept for their history)
         r["idle"] = r["all_lines"] > 0 and not (r["lines"] or r["not_started"])
     for prev, r in zip([None] + card_rows, card_rows):

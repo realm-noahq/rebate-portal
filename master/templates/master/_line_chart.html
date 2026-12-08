@@ -1,0 +1,12 @@
+{% load rebate %}{# an SVG line chart from views_reports._lines: ch, with aria-label in label #}
+<svg class="lc" viewBox="0 0 {{ ch.w }} {{ ch.h }}" role="img" aria-label="{{ label }}">
+  {% for k in ch.ticks %}<line class="{% if forloop.first %}lc-base{% else %}lc-grid{% endif %}" x1="{{ ch.left }}" x2="{{ ch.right }}" y1="{{ k.y }}" y2="{{ k.y }}"></line>
+  <text class="lc-tick" x="{{ ch.tick_x }}" y="{{ k.y }}" dy="4" text-anchor="end">{{ k.label }}</text>{% endfor %}
+  {% for x in ch.labels %}<text class="lc-x{% if x.picked %} on{% endif %}" x="{{ x.x }}" y="{{ ch.label_y }}" text-anchor="middle">{{ x.label }}</text>{% endfor %}
+  {% for l in ch.lines %}<g class="lc-series s-{{ l.slot }}">
+    {% if l.points|length > 1 %}<polyline points="{{ l.path }}"></polyline>{% endif %}
+    {% for p in l.points %}{% if ch.point_labels %}<text class="lc-val{% if p.picked %} on{% endif %}" x="{{ p.x }}" y="{{ p.label_y }}" text-anchor="middle">{{ p.short }}</text>{% endif %}
+    <circle class="dot" cx="{{ p.x }}" cy="{{ p.y }}" r="4"></circle>
+    <circle class="hit" cx="{{ p.x }}" cy="{{ p.y }}" r="12" data-tip="{{ l.name }} · {{ p.label }}|${{ p.amount|money }}"></circle>{% endfor %}
+  </g>{% endfor %}
+</svg>

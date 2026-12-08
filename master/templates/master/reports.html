@@ -1,0 +1,199 @@
+{% extends "master/base.html" %}{% load rebate %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Reports{% if not is_current %}<span class="pill warn head-flag">Not current quarter</span>{% endif %}</h1>
+    <p class="sub">{{ quarter }} rebate summary from the Tracker and the rate card. Read only: nothing here changes data.</p>
+  </div>
+  <a class="btn ghost head-link rep-download" href="{% url 'master:reports_download' %}?{{ period_qs }}"
+     title="The figures on this page as an Excel workbook: by group, the rows behind them, the trend and the rate changes">Download (Excel)</a>
+</div>
+
+<div class="grid kpis rep-kpis">
+  <div class="kpi">
+    <div class="n">${{ r.total|money }}</div><div class="l">Total rebate {{ quarter }}</div>
+    <div class="m">{{ r.groups_paid }} rebate group{{ r.groups_paid|pluralize }} with an amount</div></div>
+  <div class="kpi">
+    {% if r.change is not None %}
+    <div class="n">{% if r.change > 0 %}&#9650;{% elif r.change < 0 %}&#9660;{% endif %} ${{ r.change|absval|money }}</div>
+    <div class="l">Change on {{ r.prev_label }}</div>
+    <div class="m">{{ r.change_pct|signed_pct }} · {{ r.prev_label }} ${{ r.last_total|money }}</div>
+    {% else %}
+    <div class="n">–</div><div class="l">Change on {{ r.prev_label }}</div>
+    <div class="m">{{ r.prev_label }} has no amounts to compare</div>
+    {% endif %}</div>
+  <div class="kpi {% if r.pending %}warn{% elif r.rows %}good{% endif %}">
+    <div class="n">{% if r.pending %}{{ r.pending|length }}{% elif r.rows %}&#10003;{% else %}–{% endif %}</div>
+    <div class="l">{% if r.pending %}Rows not Completed yet{% elif r.rows %}All rows Completed{% else %}No Tracker rows yet{% endif %}</div>
+    <div class="m">{% if r.pending %}${{ r.pending_amount|money }} of the total is provisional{% elif r.rows %}the figures are final{% else %}nothing entered for {{ quarter }}{% endif %}</div></div>
+  <div class="kpi">
+    <div class="n">{{ r.rate_changes|length }}</div><div class="l">Rate changes</div>
+    <div class="m">taking effect in {{ quarter }} or {{ r.next_label }}</div></div>
+</div>
+
+{# ---------------------------------------------------------------- by rebate group #}
+<section class="panel viz" id="by-group">
+  <div class="panel-head"><h2>Amount by rebate group</h2>
+    <span class="muted head-note">{% if r.groups|length > top_groups %}The top {{ top_groups }} of {{ r.groups|length }} groups. {% endif %}Click a group to see the platforms and funds behind it.</span></div>
+  {% if r.groups %}
+  {% if r.pie %}
+  <div class="rep-overview">
+    <div class="ov-card">
+      <div class="ov-head"><b>Share of {{ quarter }}</b><span class="muted">by rebate group</span></div>
+      <div class="ov-pie">
+        <svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Pie of each rebate group's share of the {{ quarter }} rebate">
+          {% for p in r.pie.slices %}<path class="slice s-{{ p.slot }}" d="{{ p.d }}"
+            data-tip="{{ p.name }}|{{ p.share|floatformat:1 }}% of {{ quarter }}"></path>{% endfor %}
+        </svg>
+        <ul class="pie-legend">{% for p in r.pie.parts %}
+          <li data-tip="{{ p.name }}|{{ p.share|floatformat:1 }}% of {{ quarter }}"><span class="sw s-{{ p.slot }}"></span><span class="pl-name">{{ p.name }}</span><b>{{ p.share|floatformat:1 }}%</b></li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% if r.trend.total_chart %}
+    <div class="ov-card">
+      <div class="ov-head"><b>Total rebate by quarter</b><span class="muted">{% if r.trend.cols|length > 1 %}last {{ r.trend.cols|length }} quarters with amounts{% else %}the line starts when the next quarter has amounts{% endif %}</span></div>
+      <div class="ov-chart">{% include "master/_line_chart.html" with ch=r.trend.total_chart label="Line chart of the total rebate by quarter" %}</div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="scroll-x">
+  <table class="rep-groups">
+    <thead><tr>
+      <th>Rebate group</th><th class="bar-col">{{ quarter }}</th><th class="num">Amount</th><th class="num">Share</th>
+      <th class="num">{{ r.prev_label }}</th><th class="move-col">Change on {{ r.prev_label }}</th>
+    </tr></thead>
+    {% for g in r.groups %}
+    <tbody class="grp{% if g.gone %} gone{% endif %}{% if forloop.counter > top_groups %} more{% endif %}"{% if forloop.counter > top_groups %} hidden{% endif %}>
+      <tr class="grp-row" tabindex="0" aria-expanded="false" data-tip="{{ g.name }}|${{ g.amount|money }} · {{ g.share|floatformat:1 }}% of {{ quarter }}">
+        <td class="grp-name"><span class="caret" aria-hidden="true">&#9656;</span>{% if g.slot %}<span class="sw s-{{ g.slot }}" title="Its slice of the pie"></span>{% else %}<span class="sw blank"></span>{% endif %}{{ g.name }}
+          {% if g.new %}<span class="pill info">new</span>{% endif %}
+          {% if g.pending %}<span class="pill warn" title="{{ g.pending }} of its rows aren't Completed yet">provisional</span>{% endif %}</td>
+        <td class="bar-col"><span class="hbar"><i style="width: {{ g.bar|floatformat:2 }}%"></i></span></td>
+        <td class="num">${{ g.amount|money }}</td>
+        <td class="num">{{ g.share|floatformat:1 }}%</td>
+        <td class="num muted">{% if g.last is not None %}${{ g.last|money }}{% else %}–{% endif %}</td>
+        <td class="move-col">{% if g.change is not None %}
+          <span class="dbar" aria-hidden="true"><span class="neg">{% if g.change < 0 %}<i style="width: {{ g.move_bar|floatformat:2 }}%"></i>{% endif %}</span><span class="pos">{% if g.change > 0 %}<i style="width: {{ g.move_bar|floatformat:2 }}%"></i>{% endif %}</span></span>
+          <span class="move-text">{% if g.change > 0 %}&#9650; ${{ g.change|money }}{% elif g.change < 0 %}&#9660; ${{ g.change|absval|money }}{% else %}no change{% endif %}{% if g.change_pct is not None and g.change %} <span class="muted">({{ g.change_pct|signed_pct }})</span>{% endif %}</span>
+          {% else %}<span class="muted">–</span>{% endif %}</td>
+      </tr>
+      <tr class="grp-detail" hidden><td colspan="6">
+        {% if g.rows %}
+        <table class="rep-detail">
+          <thead><tr><th>Platform</th><th>Fund</th><th>Status</th><th class="num">Amount</th><th class="num">Share of group</th></tr></thead>
+          <tbody>{% for row in g.rows %}
+            <tr><td>{{ row.platform.display_name|default:row.platform.name }}</td>
+              <td>{{ row.fund.short_name|default:row.fund.code }} <span class="muted">{{ row.fund.code }}</span></td>
+              <td><span class="pill st-pill st-{{ row.status }}">{{ row.get_status_display }}</span></td>
+              <td class="num">${{ row.amount|money }}</td>
+              <td class="num">{{ row.group_share|floatformat:1 }}%</td></tr>
+          {% endfor %}</tbody>
+        </table>
+        <a class="btn ghost small" href="{{ tracker_url }}?{{ period_qs }}">Open the Tracker</a>
+        {% else %}<p class="muted">No amount in {{ quarter }}; it had ${{ g.last|money }} in {{ r.prev_label }}.</p>{% endif %}
+      </td></tr>
+    </tbody>
+    {% endfor %}
+  </table>
+  </div>
+  {% if r.groups|length > top_groups %}
+  <button type="button" class="btn ghost small more-btn" aria-expanded="false"
+          data-more="Show all {{ r.groups|length }} groups" data-less="Show the top {{ top_groups }} only">Show all {{ r.groups|length }} groups</button>
+  {% endif %}
+  <p class="muted rep-foot">{% if r.last_total is not None %}<span class="key"><span class="sw pos"></span>up on {{ r.prev_label }}</span>
+    <span class="key"><span class="sw neg"></span>down</span> · {% endif %}Amounts are what the Tracker has for {{ quarter }}, including rows not Completed yet.</p>
+  {% else %}
+  <p class="muted">No amounts on the Tracker for {{ quarter }} yet.</p>
+  {% endif %}
+</section>
+
+{# ---------------------------------------------------------------- trend + rate changes, side by side #}
+<div class="grid two rep-pair">
+<section class="panel viz" id="trend">
+  <div class="panel-head"><h2>Group by quarter</h2></div>
+  {% with t=r.trend ch=r.trend.chart %}
+  {% if t.cols %}
+  <div class="lc-head">
+    <div><span class="lbl">Total {{ quarter }}</span><b>${{ r.total|money }}</b></div>
+    <div><span class="lbl">Change on {{ r.prev_label }}</span>{% if r.change is not None %}<b>{% if r.change > 0 %}&#9650;{% elif r.change < 0 %}&#9660;{% endif %} ${{ r.change|absval|money }}</b> <span class="muted">{{ r.change_pct|signed_pct }}</span>{% else %}<b>–</b>{% endif %}</div>
+  </div>
+  <ul class="legend">{% for l in ch.lines %}<li><span class="sw s-{{ l.slot }}"></span>{{ l.name }}</li>{% endfor %}</ul>
+  {% with label="Line chart of the top rebate groups' amounts by quarter" %}{% include "master/_line_chart.html" %}{% endwith %}
+  <p class="muted rep-foot">The top {{ ch.lines|length }} groups over {% if t.cols|length > 1 %}these quarters{% else %}the quarter{% endif %}, in their pie colours.{% if t.has_other %} Other isn't drawn: it adds up many groups and would flatten these lines.{% endif %}{% if t.cols|length < 2 %} Only {{ t.cols.0.label }} has amounts so far, so the lines start when the next quarter has them.{% endif %}</p>
+  {% if t.cols|length > 1 %}
+  <details class="sub-details"><summary>Compare the quarters in a table</summary>
+    <div class="scroll-x"><table class="rep-trend-table">
+      <thead><tr><th>Rebate group</th>{% for c in t.cols %}<th class="num">{{ c.label }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for s in t.series %}<tr><td><span class="sw s-{{ s.slot }}"></span>{{ s.name }}</td>
+        {% for c in t.cols %}<td class="num">{% for p in c.parts %}{% if p.name == s.name %}${{ p.amount|money }}{% endif %}{% endfor %}</td>{% endfor %}</tr>{% endfor %}
+        <tr class="subtotal"><td><b>Total</b></td>{% for c in t.cols %}<td class="num"><b>${{ c.total|money }}</b></td>{% endfor %}</tr>
+      </tbody></table></div>
+  </details>
+  {% endif %}
+  {% else %}<p class="muted">No quarter up to {{ quarter }} has amounts yet.</p>{% endif %}
+  {% endwith %}
+</section>
+
+{# ---------------------------------------------------------------- rate changes #}
+<section class="panel" id="rate-changes">
+  <div class="panel-head"><h2>Rate changes</h2>
+    <span class="muted head-note">Taking effect in {{ quarter }} or {{ r.next_label }}. Click one to open its rate card.</span></div>
+  {% if r.rate_changes %}
+  <div class="scroll-x"><table class="rep-rates">
+    <thead><tr><th>From</th><th>Rebate group</th><th class="num">Rate (bps)</th><th>Status</th></tr></thead>
+    <tbody>{% for x in r.rate_changes %}
+      {% ifchanged x.next_quarter %}<tr class="subtotal"><td colspan="4"><b>{% if x.next_quarter %}{{ r.next_label }}{% else %}{{ quarter }}{% endif %}</b></td></tr>{% endifchanged %}
+      <tr{% if x.url %} class="trow" tabindex="0" data-href="{{ x.url }}"{% endif %}>
+        <td class="nowrap">{{ x.date|date:"j M Y" }}</td>
+        <td>{{ x.group }}<div class="meta">{{ x.fund }} · {{ x.platform }}</div></td>
+        <td class="num nowrap">{% if x.old is not None %}{{ x.old_bps }} &rarr; {% endif %}<b>{{ x.new_bps }}</b>
+          <div class="meta">{% if x.move == "up" %}<span class="move up">&#9650;</span> up {{ x.diff_bps }}{% elif x.move == "down" %}<span class="move down">&#9660;</span> down {{ x.diff_bps }}{% elif x.move == "new" %}new rate{% else %}same{% endif %}</div></td>
+        <td>{% if x.loaded %}<span class="pill ok">{{ x.status }}</span>{% else %}<span class="pill warn">{{ x.status }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">No rate changes take effect in {{ quarter }} or {{ r.next_label }}.</p>{% endif %}
+</section>
+</div>
+
+<div class="viz-tip" role="tooltip" hidden></div>
+<script>
+(() => {
+  // groups: click (or Enter) to show the platforms and funds behind the amount
+  document.querySelectorAll('.rep-groups .grp-row').forEach(tr => {
+    const toggle = () => {
+      const d = tr.nextElementSibling, open = d.hidden;
+      d.hidden = !open; tr.setAttribute('aria-expanded', open); tr.classList.toggle('open', open);
+    };
+    tr.addEventListener('click', toggle);
+    tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  });
+  // the groups past the top ones
+  const more = document.querySelector('.more-btn');
+  if (more) more.addEventListener('click', () => {
+    const open = more.getAttribute('aria-expanded') !== 'true';
+    document.querySelectorAll('.rep-groups tbody.more').forEach(t => { t.hidden = !open; });
+    more.setAttribute('aria-expanded', open);
+    more.textContent = open ? more.dataset.less : more.dataset.more;
+    if (!open) document.getElementById('by-group').scrollIntoView({block: 'nearest'});
+  });
+  // hover tooltip for the bars and column segments: "title|value"
+  const tip = document.querySelector('.viz-tip');
+  addEventListener('scroll', () => { tip.hidden = true; }, {passive: true});
+  document.addEventListener('mousemove', e => {
+    const el = e.target.closest('.viz [data-tip]');
+    if (!el) { tip.hidden = true; return; }
+    const [title, value] = el.dataset.tip.split('|');
+    tip.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = title; tip.append(b);
+    const v = document.createElement('div'); v.textContent = value; tip.append(v);
+    tip.hidden = false;
+    const w = tip.offsetWidth, x = e.clientX + 14 + w > innerWidth ? e.clientX - w - 14 : e.clientX + 14;
+    tip.style.left = x + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+  });
+})();
+</script>
+{% endblock %}

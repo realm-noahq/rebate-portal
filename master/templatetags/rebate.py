@@ -22,6 +22,32 @@ def money(amount):
 
 
 @register.filter
+def money_k(amount):
+    """A short amount for chart labels: 850088.38 -> '850k', 1234567 -> '1.23m', 950 -> '950'."""
+    if amount is None:
+        return ""
+    a = float(amount)
+    if abs(a) >= 1_000_000:
+        return f"{a / 1_000_000:.2f}m"
+    if abs(a) >= 1_000:
+        return f"{a / 1_000:.0f}k"
+    return f"{a:.0f}"
+
+
+@register.filter
+def absval(v):
+    return None if v is None else abs(v)
+
+
+@register.filter
+def signed_pct(v):
+    """6.86 -> '+6.9%', -3 -> '−3.0%'."""
+    if v is None:
+        return ""
+    return f"+{v:.1f}%" if v > 0 else (f"−{abs(v):.1f}%" if v < 0 else "0.0%")
+
+
+@register.filter
 def money_str(amount):
     """'1406.95' (an amount kept as text, e.g. in the session) -> '1,406.95'; None or '' -> ''."""
     from decimal import Decimal

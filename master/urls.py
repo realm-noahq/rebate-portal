@@ -1,7 +1,7 @@
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import views, views_rate_card
+from . import views, views_rate_card, views_reports
 
 app_name = "master"
 
@@ -16,6 +16,8 @@ urlpatterns = [
     path("rates/current-rate/", views.current_rate, name="current_rate"),
     path("rates/change-impact/", views.rate_change_impact, name="rate_change_impact"),
     path("rates/adhoc-lines/", views.adhoc_lines, name="adhoc_lines"),
+    path("reports/", views_reports.reports, name="reports"),
+    path("reports/report.xlsx", views_reports.reports_download, name="reports_download"),
     path("checks/", views.checks, name="checks"),
     path("tracker/", views.quarter, name="quarter"),
     path("tracker/row/", views.quarter_row, name="quarter_row"),

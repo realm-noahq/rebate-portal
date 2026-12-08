@@ -1715,3 +1715,148 @@ class RateCardItemTests(TestCase):
                          "Ended with all lines of Evidentia – STIF: agreement ended")
         r = self.client.post(url, {"action": "end_lines", "end_date": "2026-12-31", "reason": ""}, follow=True)
         self.assertContains(r, "Say why the lines end")
+
+
+class ReportsTests(TestCase):
+    """Reports: totals, amounts by group against the quarter before, the trend and the rate changes."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .models import TrackerRow
+        RateEngineTests.setUpTestData.__func__(cls)
+        cls.quilla = RebateGroup.objects.create(name="Quilla")
+        cls.new = RebateGroup.objects.create(name="Newco")
+        C, P = TrackerRow.COMPLETE, TrackerRow.IN_PROGRESS
+        for y, q, plat, grp, amount, status in [
+                (2026, 2, cls.hub, cls.evi, "100.00", C), (2026, 2, cls.nw, cls.evi, "50.00", C),
+                (2026, 2, cls.hub, cls.quilla, "300.00", C),
+                (2026, 3, cls.hub, cls.evi, "200.00", C), (2026, 3, cls.nw, cls.evi, "40.00", P),
+                (2026, 3, cls.hub, cls.new, "60.00", C)]:
+            TrackerRow.objects.create(year=y, quarter=q, platform=plat, fund=cls.stif, group=grp,
+                                      amount=D(amount), status=status)
+        TrackerRow.objects.create(year=2026, quarter=3, platform=cls.hub, fund=cls.stif, group=cls.quilla,
+                                  status=TrackerRow.NA)
+        RateChange.objects.create(fund=cls.stif, group=cls.quilla, new_rate=D("0.0005"),
+                                  effective_from=date(2026, 10, 1))
+
+    def test_summary_and_groups(self):
+        from .views_reports import report
+        r = report(2026, 3)
+        self.assertEqual(r["total"], D("300.00"))
+        self.assertEqual(r["last_total"], D("450.00"))
+        self.assertEqual(r["change"], D("-150.00"))
+        self.assertEqual([x.amount for x in r["pending"]], [D("40.00")])     # in progress; N/A isn't pending
+        g = {x["name"]: x for x in r["groups"]}
+        self.assertEqual([x["name"] for x in r["groups"]], ["Evidentia", "Newco", "Quilla"])
+        self.assertEqual((g["Evidentia"]["amount"], g["Evidentia"]["last"], g["Evidentia"]["change"]),
+                         (D("240.00"), D("150.00"), D("90.00")))
+        self.assertEqual(g["Evidentia"]["pending"], 1)
+        self.assertTrue(g["Newco"]["new"])
+        self.assertIsNone(g["Newco"]["last"])
+        self.assertTrue(g["Quilla"]["gone"])
+        self.assertEqual(g["Quilla"]["change"], D("-300.00"))
+        self.assertEqual(r["groups_paid"], 2)
+
+    def test_no_quarter_before(self):
+        from .views_reports import report
+        r = report(2026, 2)
+        self.assertIsNone(r["last_total"])
+        self.assertIsNone(r["change"])
+        self.assertTrue(all(x["change"] is None and not x["new"] for x in r["groups"]))
+
+    def test_trend_keeps_quarters_with_amounts(self):
+        from .views_reports import TREND_GROUPS, trend
+        t = trend(2026, 3)
+        self.assertEqual([c["label"] for c in t["cols"]], ["2026 Q2", "2026 Q3"])
+        self.assertEqual([c["total"] for c in t["cols"]], [D("450.00"), D("300.00")])
+        self.assertLessEqual(len(t["series"]), TREND_GROUPS + 1)
+        self.assertEqual(trend(2026, 2)["cols"][-1]["label"], "2026 Q2")    # nothing after the quarter picked
+
+    def test_rate_changes(self):
+        from .views_reports import rate_changes
+        rc = rate_changes(2026, 3)
+        self.assertEqual([(x["date"], x["group"], x["old_bps"], x["new_bps"], x["move"], x["loaded"])
+                          for x in rc],
+                         [(date(2026, 8, 1), "Evidentia", "3", "4", "up", True),
+                          (date(2026, 10, 1), "Quilla", "", "5", "new", False)])
+        self.assertTrue(rc[1]["next_quarter"])
+        self.assertEqual(rate_changes(2025, 1), [])
+
+    def test_page_and_download(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        r = self.client.get(reverse("master:reports") + "?year=2026&q=3")
+        self.assertContains(r, "$300.00")
+        self.assertContains(r, "Change on 2026 Q2")
+        self.assertContains(r, "Rows not Completed yet")
+        self.assertContains(r, 'href="' + reverse("master:reports") + '" class="on"')
+        card = self.evi.rate_card_items.get().pk
+        self.assertContains(r, reverse("master:rate_card_item", args=[card]) + "?next=%2Freports%2F%3Fyear%3D2026"
+                               "%26q%3D3%23rate-changes")
+        back = self.client.get(reverse("master:rate_card_item", args=[card]) + "?next=/reports/%23rate-changes")
+        self.assertEqual(back.context["back_label"], "Back to Reports")
+        x = self.client.get(reverse("master:reports_download") + "?year=2026&q=3")
+        self.assertEqual(x.status_code, 200)
+        wb = load_workbook(BytesIO(x.content))
+        self.assertEqual(wb.sheetnames, ["By group", "Detail", "Trend", "Rate changes"])
+        rows = list(wb["By group"].iter_rows(values_only=True))
+        self.assertEqual(rows[0][:2], ("Rebate group", "2026 Q3 amount ($)"))
+        self.assertEqual(rows[1][:2], ("Evidentia", 240))
+        self.assertEqual(len(list(wb["Detail"].iter_rows())), 4)        # head + 3 rows with an amount
+
+    def test_pie_slices(self):
+        from .views_reports import pie
+        one = pie([{"amount": D("5")}], D("5"))
+        self.assertTrue(one[0]["d"].startswith("M 100 10 A 90 90 0 1 1"))        # a whole circle
+        halves = pie([{"amount": D("1")}, {"amount": D("3")}], D("4"))
+        self.assertEqual(halves[0]["d"], "M 100 100 L 100.00 10.00 A 90 90 0 0 1 190.00 100.00 Z")   # a quarter
+        self.assertIn(" 0 1 1 ", halves[1]["d"])                                    # three quarters: large arc
+        r = self.client.get(reverse("master:reports") + "?year=2026&q=3")
+        self.assertContains(r, 'class="slice s-', count=2)        # the quarter picked only: Evidentia, Newco
+        self.assertContains(r, "80.0%</b>")                       # the legend gives shares, not amounts
+        self.assertEqual(r.context["r"]["pie"]["label"], "2026 Q3")
+        slots = {g["name"]: g["slot"] for g in r.context["r"]["groups"]}
+        self.assertEqual(slots["Evidentia"], 1)                   # the same colour in the table as in the pie
+        self.assertContains(r, '<span class="sw s-1" title="Its slice of the pie"></span>Evidentia')
+
+    def test_line_chart(self):
+        from .views_reports import _nice_max, money_short, trend
+        self.assertEqual([_nice_max(v) for v in (180000, 240, 0)], [200000, 250, 1])
+        self.assertEqual([money_short(v) for v in (0, 50000, 62500, 1250000)], ["$0", "$50k", "$62.5k", "$1.25m"])
+        ch = trend(2026, 3)["chart"]
+        self.assertEqual([x["label"] for x in ch["labels"]], ["2026 Q2", "2026 Q3"])
+        self.assertEqual([t["label"] for t in ch["ticks"]], ["$0", "$125", "$250", "$375", "$500"])   # top group $300
+        lines = {l["name"]: l for l in ch["lines"]}
+        self.assertNotIn("Other", lines)
+        self.assertEqual([p["amount"] for p in lines["Evidentia"]["points"]], [D("150.00"), D("240.00")])
+        self.assertEqual([p["amount"] for p in lines["Newco"]["points"]], [D("0"), D("60.00")])
+        self.assertEqual(lines["Quilla"]["points"][1]["y"], ch["base"])   # nothing in Q3: on the $0 line
+        tc = trend(2026, 3)["total_chart"]
+        self.assertEqual([(p["amount"], p["short"]) for p in tc["lines"][0]["points"]],
+                         [(D("450.00"), "$450"), (D("300.00"), "$300")])
+        self.assertTrue(tc["point_labels"])
+        page = self.client.get(reverse("master:reports") + "?year=2026&q=3")
+        self.assertContains(page, "Total rebate by quarter")
+        self.assertContains(page, "<h2>Group by quarter</h2>")
+        one = trend(2026, 2)["chart"]
+        self.assertEqual(len(one["lines"][0]["points"]), 1)
+        r = self.client.get(reverse("master:reports") + "?year=2026&q=2")
+        self.assertNotContains(r, "<polyline")                    # one quarter: dots only
+        self.assertContains(r, "the lines start when the next quarter has them")
+
+    def test_top_groups_then_show_all(self):
+        from .models import TrackerRow
+        for n in range(11):
+            g = RebateGroup.objects.create(name=f"Group {n:02}")
+            TrackerRow.objects.create(year=2026, quarter=3, platform=self.hub, fund=self.stif, group=g,
+                                      amount=D(1000 + n), status=TrackerRow.COMPLETE)
+        r = self.client.get(reverse("master:reports") + "?year=2026&q=3")
+        self.assertContains(r, "Show all 14 groups")
+        self.assertContains(r, "The top 10 of 14 groups.")
+        self.assertContains(r, 'class="grp more"', count=3)
+        self.assertNotContains(self.client.get(reverse("master:reports") + "?year=2026&q=2"), "Show all ")
+
+    def test_empty_quarter(self):
+        r = self.client.get(reverse("master:reports") + "?year=2025&q=1")
+        self.assertContains(r, "No amounts on the Tracker for 2025 Q1 yet.")
+        self.assertContains(r, "No rate changes take effect in 2025 Q1 or 2025 Q2.")

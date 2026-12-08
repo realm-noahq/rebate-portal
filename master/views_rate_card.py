@@ -18,6 +18,7 @@ from .templatetags.rebate import safe_next
 
 # where Back goes, by the page the rate card was opened from
 BACK_LABELS = [("/rates/", "Rates"), ("/lines/", "Portfolio coverage"), ("/tracker/", "Tracker"),
+               ("/reports/", "Reports"),
                ("/admin/", "Reference data")]
 
 

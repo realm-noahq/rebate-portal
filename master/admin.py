@@ -29,9 +29,14 @@ admin.site.unregister(User)
 
 # ---- list pages: Add (link) + Delete (works on ticked rows) -----------------------------------
 # Editing one row is done by clicking its name or from the right-click menu (static/master/row-menu.js).
+# Lists with multi_select = False have no tick boxes: the right-click menu deletes one row at a time.
 @admin.action(description="Delete", permissions=["delete"])
 def delete_selected(modeladmin, request, queryset):
     # Same as Django's built-in delete (with its confirmation page), just labelled "Delete".
+    if not getattr(modeladmin, "multi_select", True) and queryset.count() > 1:
+        modeladmin.message_user(request, "Delete one row at a time here: right-click it and choose Delete.",
+                                messages.ERROR)
+        return None
     return django_delete_selected(modeladmin, request, queryset)
 
 
@@ -44,6 +49,10 @@ class BaseAdmin(SimpleHistoryAdmin):
     Text boxes start three lines tall (Django's default is ten) and grow as you type."""
 
     formfield_overrides = {models.TextField: {"widget": forms.Textarea(attrs={"rows": 3, "cols": 60})}}
+    multi_select = True      # tick boxes on the list, to delete several rows at once
+
+    def changelist_view(self, request, extra_context=None):
+        return super().changelist_view(request, {"rh_multi_select": self.multi_select, **(extra_context or {})})
 
     def render_change_form(self, request, context, *args, **kwargs):
         # one Save button: no "Save and add another" / "Save and continue editing"
@@ -191,6 +200,7 @@ class RateCardEntryAdmin(ReachedFromTabsMixin, BaseAdmin):
 
 @admin.register(Fund)
 class FundAdmin(BaseAdmin):
+    multi_select = False
     list_display = ["code", "short_name", "name", "standard_fee", "line_count"]
     search_fields = ["code", "name", "short_name"]
 
@@ -204,6 +214,7 @@ class FundAdmin(BaseAdmin):
 
 @admin.register(Platform)
 class PlatformAdmin(BaseAdmin):
+    multi_select = False
     list_display = ["name", "display_name", "contact", "line_count"]
     search_fields = ["name", "display_name"]
 
@@ -221,6 +232,7 @@ class PlatformAdmin(BaseAdmin):
 
 @admin.register(RebateGroup)
 class RebateGroupAdmin(BaseAdmin):
+    multi_select = False
     list_display = ["name", "line_count", "notes"]
     search_fields = ["name", "notes"]
 
@@ -251,6 +263,7 @@ class CodeMappingAdmin(BaseAdmin):
 # ---- Direct clients: clients paid directly, with their current details -----------------------------------
 @admin.register(DirectClient)
 class DirectClientAdmin(BaseAdmin):
+    multi_select = False
     list_display = ["group", "investor_name", "investor_number", "line_list", "has_bank", "contact_emails"]
     list_filter = [("group", admin.RelatedOnlyFieldListFilter)]   # only groups that have direct clients
     search_fields = ["group__name", "investor_name", "investor_number", "contact_emails", "bank_details", "notes"]

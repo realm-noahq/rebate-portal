@@ -1,7 +1,8 @@
 {% load i18n admin_urls %}
 {% comment %}
   Replaces the "Action: [dropdown] Go" bar with buttons.
-  Add is the only visible button. Edit, View history and Delete are on the right-click menu
+  Add is the only visible button. Lists with multi_select = False (admin.py) have no tick boxes (hidden with CSS:
+  the menu still ticks the one row it deletes). Edit, View history and Delete are on the right-click menu
   (static/master/row-menu.js). Delete still runs Django's delete action (with its "Are you sure?" page): the menu
   ticks the rows and clicks the hidden button below, which posts index=N to run the Nth hidden "action" input –
   the same mechanism the built-in Go button uses.
@@ -28,6 +29,6 @@
         {% endif %}
     {% endif %}
     {% endblock %}
-    <span class="rh-hint">Click a name to open it, or right-click a row for Edit, History and Delete. Tick rows first to delete several at once.</span>
+    <span class="rh-hint">Click a name to open it, or right-click a row for Edit, History and Delete.{% if rh_multi_select %} Tick rows first to delete several at once.{% endif %}</span>
   {% endblock %}
 </div>

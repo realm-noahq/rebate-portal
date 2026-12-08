@@ -1,5 +1,6 @@
 {% extends "admin/change_list.html" %}
 {% load rebate %}
+{% block bodyclass %}{{ block.super }}{% if not rh_multi_select %} rh-single{% endif %}{% endblock %}
 {# Filters as a bar of dropdowns above the list, like Portfolio coverage and Tracker; no side panel. #}
 {% block search %}{% admin_filter_bar cl %}{% endblock %}
 {% block filters %}{% endblock %}

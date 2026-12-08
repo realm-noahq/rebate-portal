@@ -114,32 +114,43 @@ def admin_filter_bar(cl):
 
 
 # ---- Reference data home (templates/admin/index.html) -----------------------------------------------------------
-# One card per list, in this order, with a line on what it's for. Anything else registered later still shows,
-# after these, with no description.
-REFERENCE_CARDS = [
-    ("rebategroup", "users", "Who rebates are paid for. Rates are set per group × fund on the Rates tab."),
-    ("platform", "layers", "Where the funds are held, with names and contacts."),
-    ("fund", "pie", "Our funds, with APIR codes and short names."),
-    ("codemapping", "link", "Platform portfolio codes matched to a rebate group (and line)."),
-    ("directclient", "user", "Investors paid directly, with registry, bank and contact details."),
+# One card per list, grouped into sections, in this order, with a line on what each is for. Anything else
+# registered later still shows, in an Other section at the end, with no description. The File section (the
+# Workings template) isn't a list: the page draws its card itself.
+REFERENCE_SECTIONS = [
+    ("base", "Base data", "Who and what rebates are about. Set up once and changed now and then.", [
+        ("rebategroup", "users", "Who rebates are paid for. Rates are set per group × fund on the Rates tab."),
+        ("platform", "layers", "Where the funds are held, with names and contacts."),
+        ("fund", "pie", "Our funds, with APIR codes and short names."),
+        ("directclient", "user", "Investors paid directly, with registry, bank and contact details."),
+    ]),
+    ("work", "Work data", "Kept up to date as platform statements come in.", [
+        ("codemapping", "link", "Platform portfolio codes matched to a rebate group (and line)."),
+    ]),
 ]
 
 
 @register.simple_tag
 def reference_cards(app_list):
-    """The Reference data lists as cards: name, icon, what it's for, how many records, list and add links."""
-    found = {m["object_name"].lower(): (app, m) for app in app_list for m in app["models"]}
-    meta = {k: (icon, text) for k, icon, text in REFERENCE_CARDS}
-    order = list(meta) + sorted(k for k in found if k not in meta)
-    cards = []
-    for key in order:
-        if key not in found:
-            continue
-        app, m = found[key]
-        icon, text = meta.get(key, ("list", ""))
-        cards.append({"name": m["name"], "icon": icon, "text": text, "count": m["model"]._default_manager.count(),
-                      "list_url": m.get("admin_url"), "add_url": m.get("add_url")})
-    return cards
+    """The Reference data lists as sections of cards: [{"key", "title", "text", "cards"}], each card with its name,
+    icon, what it's for, how many records, list and add links. Sections with nothing you can open are left out."""
+    found = {m["object_name"].lower(): m for app in app_list for m in app["models"]}
+
+    def card(key, icon, text):
+        m = found[key]
+        return {"name": m["name"], "icon": icon, "text": text, "count": m["model"]._default_manager.count(),
+                "list_url": m.get("admin_url"), "add_url": m.get("add_url")}
+
+    sections, placed = [], set()
+    for key, title, text, items in REFERENCE_SECTIONS:
+        placed.update(k for k, _, _ in items)
+        cards = [card(k, icon, t) for k, icon, t in items if k in found]
+        if cards:
+            sections.append({"key": key, "title": title, "text": text, "cards": cards})
+    other = [card(k, "list", "") for k in sorted(found) if k not in placed]
+    if other:
+        sections.append({"key": "other", "title": "Other", "text": "", "cards": other})
+    return sections
 
 
 @register.simple_tag

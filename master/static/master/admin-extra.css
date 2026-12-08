@@ -144,6 +144,9 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 #changelist .actions.rh-actions .rh-add, #changelist .actions.rh-actions .rh-add:visited { background: var(--rh-navy); color: #fff; }
 #changelist .actions.rh-actions .rh-add:hover { background: var(--rh-navy-hover); color: #fff; }
 #changelist .actions.rh-actions [hidden] { display: none !important; }  /* the Delete button the menu clicks */
+/* lists without multi-select (admin.py multi_select = False): no tick-box column; the menu still uses the boxes */
+.rh-single #result_list .action-checkbox, .rh-single #result_list .action-checkbox-column,
+.rh-single .rh-actions .action-counter { display: none; }   /* the counter stays in the page: Django's actions.js needs it */
 #changelist .actions.rh-actions .action-counter { margin-left: 8px; color: var(--rh-muted); }
 
 /* ---- Reference data home (templates/admin/index.html): a card per list + recent actions ---- */
@@ -156,6 +159,10 @@ ul.messagelist li { border-radius: 8px; font-size: 14px; }
 .rh-home-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
 @media (max-width: 1000px) { .rh-home-grid { grid-template-columns: 1fr; } }
 
+.rh-sections { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+#content .rh-section-head { margin: 0 0 2px; padding: 0; background: none; font-size: 15px; font-weight: 600;
+  color: var(--rh-text); text-transform: none; letter-spacing: 0; }
+.rh-section-text { margin: 0 0 10px; color: var(--rh-muted); font-size: 13px; }
 .rh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
 .rh-card { display: flex; flex-direction: column; background: var(--rh-panel); border: 1px solid var(--rh-line);
   border-radius: 12px; transition: border-color .15s, box-shadow .15s, transform .15s; }

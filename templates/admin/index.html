@@ -1,10 +1,10 @@
 {% extends "admin/base_site.html" %}
 {% load rebate %}
 {# Reference data home (also the section page /admin/master/, whose template extends this one). #}
-{# One card per list (click it to open the list, where Add is), and the signed-in person's recent changes. Icons: the sprite below, used with <use>. #}
+{# Cards in sections – Base data, Work data, File (click a list's card to open it, where Add is) – and the signed-in person's recent changes. Icons: the sprite below, used with <use>. #}
 {% block bodyclass %}{{ block.super }} dashboard rh-home{% endblock %}
 {% block content_title %}<div class="rh-page-head"><h1>Reference data</h1>
-  <p class="rh-sub">The lists that master lines point to. Every change is recorded: open a record and click <b>History</b>.
+  <p class="rh-sub">The lists that master lines point to (Base data), the code mappings kept up with the statements (Work data) and the files the portal works from (File). Every change is recorded: open a record and click <b>History</b>.
     Lines are added on Portfolio coverage and rates are set on the Rates tab.</p></div>{% endblock %}
 
 {% block content %}
@@ -23,46 +23,61 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 </svg>
 
-{% reference_cards app_list as cards %}
+{% reference_cards app_list as sections %}
 <div class="rh-home-grid">
-  <section class="rh-cards" aria-label="Reference data lists">
-    {% for c in cards %}
-    <a class="rh-card" href="{{ c.list_url }}">
-      <span class="rh-card-main">
-        <span class="rh-card-icon"><svg><use href="#i-{{ c.icon }}"/></svg></span>
-        <span class="rh-card-body">
-          <span class="rh-card-title">{{ c.name }}</span>
-          {% if c.text %}<span class="rh-card-text">{{ c.text }}</span>{% endif %}
-        </span>
-      </span>
-      <span class="rh-card-foot"><span class="rh-card-count"><b>{{ c.count }}</b> record{{ c.count|pluralize }}</span></span>
-    </a>
+  <div class="rh-sections">
+    {% for sec in sections %}
+    <section class="rh-section" aria-labelledby="sec-{{ sec.key }}">
+      <h2 class="rh-section-head" id="sec-{{ sec.key }}">{{ sec.title }}</h2>
+      {% if sec.text %}<p class="rh-section-text">{{ sec.text }}</p>{% endif %}
+      <div class="rh-cards">
+        {% for c in sec.cards %}
+        <a class="rh-card" href="{{ c.list_url }}">
+          <span class="rh-card-main">
+            <span class="rh-card-icon"><svg><use href="#i-{{ c.icon }}"/></svg></span>
+            <span class="rh-card-body">
+              <span class="rh-card-title">{{ c.name }}</span>
+              {% if c.text %}<span class="rh-card-text">{{ c.text }}</span>{% endif %}
+            </span>
+          </span>
+          <span class="rh-card-foot"><span class="rh-card-count"><b>{{ c.count }}</b> record{{ c.count|pluralize }}</span></span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
     {% empty %}
     <p class="rh-muted">There's nothing here you can edit.</p>
     {% endfor %}
+
     {# the quarter workbook that the Tracker's Download template writes each quarter's file from #}
     {% workings_template as wt %}
-    <div class="rh-card rh-tpl">
-      <span class="rh-card-main">
-        <span class="rh-card-icon"><svg><use href="#i-file"/></svg></span>
-        <span class="rh-card-body">
-          <span class="rh-card-title">Workings template</span>
-          <span class="rh-card-text">The quarter workbook that <b>Download template</b> on the Tracker starts from. Its
-            Dashboard gets the quarter's Tracker rows and its Rate_Card the portal's rates; everything else is copied
-            as it is. Importing one replaces the one kept.</span>
-          <span class="rh-card-text rh-tpl-file">{% if wt %}Kept: <b>{{ wt.file }}</b>{% else %}None imported yet{% endif %}</span>
-        </span>
-      </span>
-      <span class="rh-card-foot">
-        <span class="rh-card-count">{% if wt %}Imported {{ wt.saved_at|date:"j M Y, H:i" }}{% endif %}</span>
-        <form method="post" action="{% url 'master:import_template' %}" enctype="multipart/form-data">
-          {% csrf_token %}
-          <label class="rh-tpl-btn" title="Pick the quarter workbook to use as the template (.xlsx). It's checked before it replaces the one kept.">Import template
-            <input type="file" name="file" accept=".xlsx,.xlsm" hidden onchange="this.form.submit()"></label>
-        </form>
-      </span>
-    </div>
-  </section>
+    <section class="rh-section" aria-labelledby="sec-file">
+      <h2 class="rh-section-head" id="sec-file">File</h2>
+      <p class="rh-section-text">Files the portal works from.</p>
+      <div class="rh-cards">
+        <div class="rh-card rh-tpl">
+          <span class="rh-card-main">
+            <span class="rh-card-icon"><svg><use href="#i-file"/></svg></span>
+            <span class="rh-card-body">
+              <span class="rh-card-title">Workings template</span>
+              <span class="rh-card-text">The quarter workbook that <b>Download template</b> on the Tracker starts from. Its
+                Dashboard gets the quarter's Tracker rows and its Rate_Card the portal's rates; everything else is copied
+                as it is. Importing one replaces the one kept.</span>
+              <span class="rh-card-text rh-tpl-file">{% if wt %}Kept: <b>{{ wt.file }}</b>{% else %}None imported yet{% endif %}</span>
+            </span>
+          </span>
+          <span class="rh-card-foot">
+            <span class="rh-card-count">{% if wt %}Imported {{ wt.saved_at|date:"j M Y, H:i" }}{% endif %}</span>
+            <form method="post" action="{% url 'master:import_template' %}" enctype="multipart/form-data">
+              {% csrf_token %}
+              <label class="rh-tpl-btn" title="Pick the quarter workbook to use as the template (.xlsx). It's checked before it replaces the one kept.">Import template
+                <input type="file" name="file" accept=".xlsx,.xlsm" hidden onchange="this.form.submit()"></label>
+            </form>
+          </span>
+        </div>
+      </div>
+    </section>
+  </div>
 
   <aside class="rh-recent" aria-label="Recent actions">
     <h2><svg><use href="#i-clock"/></svg>Recent actions</h2>

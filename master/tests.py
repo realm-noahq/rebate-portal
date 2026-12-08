@@ -279,11 +279,14 @@ class PageTests(TestCase):
         self.assertContains(home, "<h1>Reference data</h1>", html=True)
         self.assertContains(home, ">Reference data</a>")       # the tab's name in the top bar
         self.assertNotContains(home, "Edit data")
-        # a card per list, in a set order, each with its count and Open / Add links
+        # a card per list, in sections (Base data, Work data, File), in a set order, each with its count
         text = home.content.decode()
-        titles = [f'<span class="rh-card-title">{t}</span>' for t in
-                  ("Rebate groups", "Platforms", "Funds", "Code mappings", "Direct clients")]
-        self.assertEqual([text.index(t) for t in titles], sorted(text.index(t) for t in titles))
+        marks = ['id="sec-base">Base data</h2>'] + [f'<span class="rh-card-title">{t}</span>' for t in
+                 ("Rebate groups", "Platforms", "Funds", "Direct clients")] + [
+                 'id="sec-work">Work data</h2>', '<span class="rh-card-title">Code mappings</span>',
+                 'id="sec-file">File</h2>', '<span class="rh-card-title">Workings template</span>']
+        self.assertEqual([text.index(t) for t in marks], sorted(text.index(t) for t in marks))
+        self.assertNotIn('id="sec-other"', text)
         self.assertContains(home, f"<b>{Platform.objects.count()}</b> record")
         # the whole card opens the list; no separate Add / Open buttons
         self.assertContains(home, '<a class="rh-card" href="/admin/master/platform/">')
@@ -313,6 +316,20 @@ class PageTests(TestCase):
         resp = self.client.post("/admin/master/rebategroup/", {"action": "delete_selected", "post": "yes",
                                                                "_selected_action": [g.pk]})
         self.assertFalse(RebateGroup.objects.filter(pk=g.pk).exists())
+
+    def test_reference_lists_have_no_multi_select(self):
+        for url in ("rebategroup", "platform", "fund", "directclient"):
+            page = self.client.get(f"/admin/master/{url}/")
+            self.assertContains(page, " rh-single", msg_prefix=url)
+            self.assertNotContains(page, "Tick rows first", msg_prefix=url)
+        page = self.client.get("/admin/master/codemapping/")
+        self.assertNotContains(page, " rh-single")                 # other lists keep their tick boxes
+        # several at once is turned away, even when posted
+        a, b = RebateGroup.objects.create(name="Temp A"), RebateGroup.objects.create(name="Temp B")
+        resp = self.client.post("/admin/master/rebategroup/", {"action": ["delete_selected"], "index": "0",
+                                                               "_selected_action": [a.pk, b.pk]}, follow=True)
+        self.assertContains(resp, "Delete one row at a time")
+        self.assertEqual(RebateGroup.objects.filter(pk__in=[a.pk, b.pk]).count(), 2)
 
     def test_back_links(self):
         self.assertContains(self.client.get("/admin/master/codemapping/add/"), "Back to Code mappings")

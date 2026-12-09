@@ -37,10 +37,18 @@
   <div class="panel-head"><h2>Amount by rebate group</h2>
     <span class="muted head-note">{% if r.groups|length > top_groups %}The top {{ top_groups }} of {{ r.groups|length }} groups. {% endif %}Click a group to see the platforms and funds behind it.</span></div>
   {% if r.groups %}
-  {% if r.pie %}
+  {% if r.pie or r.trend.total_chart %}
   <div class="rep-overview">
     <div class="ov-card">
       <div class="ov-head"><b>Share of {{ quarter }}</b><span class="muted">by rebate group</span></div>
+      {% if not r.pie %}
+      <div class="ov-empty">
+        <svg class="pie" viewBox="0 0 200 200" aria-hidden="true"><circle class="pie-empty" cx="100" cy="100" r="88"></circle></svg>
+        <div><p><b>No amounts in {{ quarter }} yet.</b></p>
+          <p class="muted">The pie fills in as amounts go into the Tracker for {{ quarter }}.</p>
+          {% if r.latest %}<p><a class="btn" href="?year={{ r.latest.year }}&amp;q={{ r.latest.q }}">See {{ r.latest.label }}</a></p>{% endif %}</div>
+      </div>
+      {% else %}
       <div class="ov-pie">
         <svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Pie of each rebate group's share of the {{ quarter }} rebate">
           {% for p in r.pie.slices %}<path class="slice s-{{ p.slot }}" d="{{ p.d }}"
@@ -50,6 +58,7 @@
           <li data-tip="{{ p.name }}|${{ p.amount|money }} · {{ p.share|floatformat:1 }}% of {{ quarter }}"><span class="sw s-{{ p.slot }}"></span><span class="pl-name">{{ p.name }}</span><span class="pl-amt">${{ p.amount|money }}</span><b>{{ p.share|floatformat:1 }}%</b></li>{% endfor %}
         </ul>
       </div>
+      {% endif %}
     </div>
     {% if r.trend.total_chart %}
     <div class="ov-card">
@@ -68,7 +77,7 @@
     {% for g in r.groups %}
     <tbody class="grp{% if g.gone %} gone{% endif %}{% if forloop.counter > top_groups %} more{% endif %}"{% if forloop.counter > top_groups %} hidden{% endif %}>
       <tr class="grp-row" tabindex="0" aria-expanded="false" data-tip="{{ g.name }}|${{ g.amount|money }} · {{ g.share|floatformat:1 }}% of {{ quarter }}">
-        <td class="grp-name"><span class="caret" aria-hidden="true">&#9656;</span>{% if g.slot %}<span class="sw s-{{ g.slot }}" title="Its slice of the pie"></span>{% else %}<span class="sw blank"></span>{% endif %}{{ g.name }}
+        <td class="grp-name"><span class="caret" aria-hidden="true">&#9656;</span>{% if g.slot %}<span class="sw s-{{ g.slot }}" title="Its colour in the charts"></span>{% else %}<span class="sw blank"></span>{% endif %}{{ g.name }}
           {% if g.new %}<span class="pill info">new</span>{% endif %}
           {% if g.pending %}<span class="pill warn" title="{{ g.pending }} of its rows aren't Completed yet">provisional</span>{% endif %}</td>
         <td class="bar-col"><span class="hbar"><i style="width: {{ g.bar|floatformat:2 }}%"></i></span></td>

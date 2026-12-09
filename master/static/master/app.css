@@ -558,6 +558,9 @@ tr.trow.st-na td:not(:nth-child(7)) { color: var(--muted); }
 .pie .slice:hover { filter: brightness(1.1); }
 .pie .slice.s-1 { fill: var(--series-1); } .pie .slice.s-2 { fill: var(--series-2); } .pie .slice.s-3 { fill: var(--series-3); }
 .pie .slice.s-4 { fill: var(--series-4); } .pie .slice.s-5 { fill: var(--series-5); } .pie .slice.s-other { fill: var(--series-other); }
+.ov-empty { flex: 1; display: flex; align-items: center; justify-content: center; gap: 28px; flex-wrap: wrap; }
+.ov-empty p { margin: 0 0 8px; } .ov-empty div { max-width: 320px; }
+.pie .pie-empty { fill: none; stroke: var(--line); stroke-width: 14; stroke-dasharray: 6 6; }
 .pie-legend { list-style: none; margin: 0; padding: 0; width: min(400px, 100%); display: flex; flex-direction: column; gap: 2px; }
 .pie-legend li { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px; }
 .pie-legend li:hover { background: var(--row-hover); }

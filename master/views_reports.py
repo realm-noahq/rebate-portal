@@ -272,6 +272,8 @@ def report(year, q):
         "rows": rows, "pending": pending,
         "pending_amount": sum((r.amount for r in pending if r.amount is not None), Decimal(0)),
         "trend": t, "pie": picked, "rate_changes": rate_changes(year, q),
+        # with nothing in the quarter picked yet, the latest quarter before it that has amounts, to point to
+        "latest": t["cols"][-1] if t["cols"] and not picked else None,
     }
 
 

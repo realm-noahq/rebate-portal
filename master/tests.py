@@ -1817,7 +1817,7 @@ class ReportsTests(TestCase):
         self.assertEqual(r.context["r"]["pie"]["label"], "2026 Q3")
         slots = {g["name"]: g["slot"] for g in r.context["r"]["groups"]}
         self.assertEqual(slots["Evidentia"], 1)                   # the same colour in the table as in the pie
-        self.assertContains(r, '<span class="sw s-1" title="Its slice of the pie"></span>Evidentia')
+        self.assertContains(r, '<span class="sw s-1" title="Its colour in the charts"></span>Evidentia')
 
     def test_line_chart(self):
         from .views_reports import _nice_max, money_short, trend
@@ -1860,3 +1860,9 @@ class ReportsTests(TestCase):
         r = self.client.get(reverse("master:reports") + "?year=2025&q=1")
         self.assertContains(r, "No amounts on the Tracker for 2025 Q1 yet.")
         self.assertContains(r, "No rate changes take effect in 2025 Q1 or 2025 Q2.")
+
+    def test_quarter_without_amounts_yet(self):
+        r = self.client.get(reverse("master:reports") + "?year=2026&q=4")
+        self.assertContains(r, "No amounts in 2026 Q4 yet.")
+        self.assertContains(r, 'href="?year=2026&amp;q=3">See 2026 Q3</a>')
+        self.assertContains(r, "Total rebate by quarter")

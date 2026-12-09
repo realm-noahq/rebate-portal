@@ -76,8 +76,8 @@
     </tr></thead>
     {% for g in r.groups %}
     <tbody class="grp{% if g.gone %} gone{% endif %}{% if forloop.counter > top_groups %} more{% endif %}"{% if forloop.counter > top_groups %} hidden{% endif %}>
-      <tr class="grp-row" tabindex="0" aria-expanded="false" data-tip="{{ g.name }}|${{ g.amount|money }} · {{ g.share|floatformat:1 }}% of {{ quarter }}">
-        <td class="grp-name"><span class="caret" aria-hidden="true">&#9656;</span>{% if g.slot %}<span class="sw s-{{ g.slot }}" title="Its colour in the charts"></span>{% else %}<span class="sw blank"></span>{% endif %}{{ g.name }}
+      <tr class="grp-row" tabindex="0" aria-expanded="false">
+        <td class="grp-name"><span class="caret" aria-hidden="true">&#9656;</span>{% if g.slot %}<span class="sw s-{{ g.slot }}"></span>{% else %}<span class="sw blank"></span>{% endif %}{{ g.name }}
           {% if g.new %}<span class="pill info">new</span>{% endif %}
           {% if g.pending %}<span class="pill warn" title="{{ g.pending }} of its rows aren't Completed yet">provisional</span>{% endif %}</td>
         <td class="bar-col"><span class="hbar"><i style="width: {{ g.bar|floatformat:2 }}%"></i></span></td>

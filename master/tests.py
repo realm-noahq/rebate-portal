@@ -1817,7 +1817,7 @@ class ReportsTests(TestCase):
         self.assertEqual(r.context["r"]["pie"]["label"], "2026 Q3")
         slots = {g["name"]: g["slot"] for g in r.context["r"]["groups"]}
         self.assertEqual(slots["Evidentia"], 1)                   # the same colour in the table as in the pie
-        self.assertContains(r, '<span class="sw s-1" title="Its colour in the charts"></span>Evidentia')
+        self.assertContains(r, '<span class="sw s-1"></span>Evidentia')
 
     def test_line_chart(self):
         from .views_reports import _nice_max, money_short, trend
